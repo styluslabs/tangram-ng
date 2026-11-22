@@ -6,6 +6,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace Tangram {
@@ -19,22 +20,77 @@ class ScenePrana;
 struct TileData;
 
 
+class Texture;
+
+/* Data for one tile of one source, loaded by the source's DataSources; shared by TileTasks needing it, e.g.,
+ *  raster used by tiles of several sources (TileSource::getDataTask() deduplicates) */
+class DataTask {
+
+public:
+
+    DataTask(const TileID& _tileId, TileSource* _source) : m_tileId(_tileId), m_source(_source) {}
+
+    // No copies
+    DataTask(const DataTask& _other) = delete;
+    DataTask& operator=(const DataTask& _other) = delete;
+
+    bool hasData() const;
+
+    TileSource* source() { return m_source; }
+    TileID tileId() const { return m_tileId; }
+    std::shared_ptr<ScenePrana> prana() { return m_scenePrana.lock(); }
+    void setScenePrana(std::weak_ptr<ScenePrana> _prana) { m_scenePrana = _prana; }
+
+    void cancel() { m_canceled = true; }
+    bool isCanceled() const { return m_canceled; }
+
+    bool needsLoading() const { return m_needsLoading; }
+    // Set whether DataSource should (re)try loading data
+    void setNeedsLoading(bool _needsLoading) { m_needsLoading = _needsLoading; }
+    void startedLoading() { m_needsLoading = false; }
+
+    // loading finished (w/ or w/o data) or canceled
+    bool isDone() const { return m_done || m_canceled; }
+    void setDone() { m_done = true; }
+
+    // Raw tile data that will be processed by TileSource.
+    std::shared_ptr<std::vector<char>> rawTileData;
+    // raster: decoded texture (on worker thread; RasterSource::decode())
+    std::shared_ptr<Texture> texture;
+    std::mutex textureMutex;
+
+    UrlRequestHandle urlRequestHandle = 0;
+    int rawSource = 0;
+    int offlineId = 0;
+    int users = 0;  // number of TileTasks using this (main thread only)
+
+protected:
+
+    const TileID m_tileId;
+
+    TileSource* m_source;
+
+    // locking this prevents Scene destruction (so m_source is valid)
+    std::weak_ptr<ScenePrana> m_scenePrana;
+
+    std::atomic<bool> m_canceled{false};
+    std::atomic<bool> m_needsLoading{true};
+    std::atomic<bool> m_done{false};
+};
+
+/* Builds a Tile from the DataTasks it needs: data of tile's source and of the source's rasters */
 class TileTask {
 
 public:
 
-    TileTask(const TileID& _tileId, TileSource* _source);
+    // _data: data of _source, then of each of its raster sources
+    TileTask(const TileID& _tileId, TileSource* _source, std::vector<std::shared_ptr<DataTask>>&& _data);
 
     // No copies
     TileTask(const TileTask& _other) = delete;
     TileTask& operator=(const TileTask& _other) = delete;
 
-    virtual ~TileTask();
-
-    virtual bool hasData() const { return true; }
-
-    virtual bool isReady() const { return !needsLoading() && bool(m_ready); }
-    void setReady() { m_ready = true; }
+    bool isReady() const { return m_ready; }
 
     Tile* tile() { return m_tile.get(); }
 
@@ -42,15 +98,25 @@ public:
     void setTile(std::unique_ptr<Tile>&& _tile);
 
     TileSource* source() { return m_source; }
-    std::shared_ptr<ScenePrana> prana() { return m_scenePrana.lock(); }
-    void setScenePrana(std::weak_ptr<ScenePrana> _prana);
     int64_t sourceId() { return m_sourceId; }
     int64_t sourceGeneration() const { return m_sourceGeneration; }
 
     TileID tileId() const { return m_tileId; }
 
+    auto& data() { return m_data; }
+    // all data loaded or failed, so tile can be built
+    bool isDataDone() const;
+
     void cancel() { m_canceled = true; }
-    bool isCanceled() const { return m_canceled; }
+    // also canceled if data of tile's own source failed
+    bool isCanceled() const { return m_canceled || m_data[0]->isCanceled(); }
+
+    // dispatched for loading and building by TileManager
+    bool isQueued() const { return m_queued; }
+    void setQueued() { m_queued = true; }
+
+    // release data, canceling data no longer needed by any TileTask (main thread; called once)
+    void release();
 
     double getPriority() const {
         return m_priority.load();
@@ -63,29 +129,11 @@ public:
     void setProxyState(bool isProxy) { m_proxyState = isProxy; }
     bool isProxy() const { return m_proxyState; }
 
-    auto& subTasks() { return m_subTasks; }
-
     // running on worker thread
-    virtual void process(TileBuilder& _tileBuilder);
+    void process(TileBuilder& _tileBuilder);
 
-    // running on main thread when the tile is added to
-    virtual void complete();
-
-    // onDone for sub-tasks
-    virtual void complete(TileTask& _mainTask) {}
-
-    bool needsLoading() const { return m_needsLoading; }
-
-    // Set whether DataSource should (re)try loading data
-    void setNeedsLoading(bool _needsLoading) {
-         m_needsLoading = _needsLoading;
-    }
-
-    void startedLoading() { m_needsLoading = false; }
-
-    int rawSource = 0;
-    int offlineId = 0;
-    int shareCount = 0;
+    // running on main thread when the tile is added to TileSet
+    void complete();
 
 protected:
 
@@ -93,11 +141,7 @@ protected:
 
     TileSource* m_source;
 
-    // locking this prevents Scene destruction (so m_source is valid)
-    std::weak_ptr<ScenePrana> m_scenePrana;
-
-    // Vector of tasks to download raster samplers
-    std::vector<std::shared_ptr<TileTask>> m_subTasks;
+    std::vector<std::shared_ptr<DataTask>> m_data;
 
     const int64_t m_sourceId;
     const int64_t m_sourceGeneration;
@@ -105,35 +149,23 @@ protected:
     // Tile result, set when tile is successfully created
     std::unique_ptr<Tile> m_tile;
 
-    std::atomic<bool> m_ready;
-    std::atomic<bool> m_canceled;
-    std::atomic<bool> m_needsLoading;
+    bool m_queued = false;
+    std::atomic<bool> m_ready{false};
+    std::atomic<bool> m_canceled{false};
 
-    std::atomic<float> m_priority;
-    std::atomic<bool> m_proxyState;
-};
-
-class BinaryTileTask : public TileTask {
-public:
-    BinaryTileTask(const TileID& _tileId, TileSource* _source)
-        : TileTask(_tileId, _source) {}
-
-    virtual bool hasData() const override {
-        return rawTileData && !rawTileData->empty();
-    }
-    // Raw tile data that will be processed by TileSource.
-    std::shared_ptr<std::vector<char>> rawTileData;
-
-    bool dataFromCache = false;
-    UrlRequestHandle urlRequestHandle = 0;
+    std::atomic<float> m_priority{0};
+    std::atomic<bool> m_proxyState{false};
 };
 
 struct TileTaskQueue {
+    // task is processed once its data is done (isDataDone())
     virtual void enqueue(std::shared_ptr<TileTask> task) = 0;
+    // data of a queued task may be done
+    virtual void notify() {}
 };
 
-struct TileTaskCb {
-    std::function<void(std::shared_ptr<TileTask>)> func;
+struct DataTaskCb {
+    std::function<void(std::shared_ptr<DataTask>)> func;
 };
 
 }

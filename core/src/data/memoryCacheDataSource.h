@@ -10,7 +10,7 @@ public:
     MemoryCacheDataSource();
     ~MemoryCacheDataSource();
 
-    bool loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) override;
+    bool loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) override;
 
     void clear() override;
 
@@ -20,7 +20,7 @@ public:
     void setCacheSize(size_t _cacheSize);
 
 private:
-    bool cacheGet(BinaryTileTask& _task);
+    bool cacheGet(DataTask& _task);
 
     void cachePut(const TileID& _tileID, std::shared_ptr<std::vector<char>> _rawDataRef);
 

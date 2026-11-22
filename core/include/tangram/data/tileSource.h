@@ -2,6 +2,7 @@
 
 #include "tile/tileTask.h"
 
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -54,10 +55,10 @@ public:
     struct DataSource {
         virtual ~DataSource() {}
 
-        virtual bool loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) = 0;
+        virtual bool loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) = 0;
 
         /* Stops any running I/O tasks pertaining to @_tile */
-        virtual void cancelLoadingTile(TileTask& _task) {
+        virtual void cancelLoadingTile(DataTask& _task) {
             if (next) { next->cancelLoadingTile(_task); }
         }
 
@@ -107,20 +108,27 @@ public:
      * For a task that needs loading, @_cb is called once (possibly on another thread), with no data on failure, unless
      * the task is canceled or its Scene (TileTask::prana()) is deleted before loading completes.
      */
-    virtual void loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb);
+    virtual void loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb);
 
     /* Stops any running I/O tasks pertaining to @_task */
-    virtual void cancelLoadingTile(TileTask& _task);
+    virtual void cancelLoadingTile(DataTask& _task);
 
-    /* Parse a <TileTask> with data into a <TileData>, returning an empty TileData on failure */
-    virtual std::shared_ptr<TileData> parse(const TileTask& _task) const;
+    /* Parse a <DataTask> with data into a <TileData>, returning an empty TileData on failure */
+    virtual std::shared_ptr<TileData> parse(const DataTask& _task) const;
 
     /* Clears all data associated with this TileSource */
     virtual void clearData();
 
     const std::string& name() const { return m_name; }
 
-    virtual std::shared_ptr<TileTask> createTask(TileID _tile);
+    /* TileTask for tile w/ data of this source and its raster sources (main thread) */
+    std::shared_ptr<TileTask> createTask(TileID _tile);
+
+    /* DataTask for tile, shared w/ other TileTasks while in use and not canceled (main thread) */
+    virtual std::shared_ptr<DataTask> getDataTask(TileID _tile);
+
+    /* remove DataTasks no longer in use from getDataTask() map (main thread) */
+    void sweepDataTasks();
 
     /* ID of this TileSource instance */
     int32_t id() const { return m_id; }
@@ -163,8 +171,6 @@ public:
 
 protected:
 
-    void addRasterTasks(TileTask& _task);
-
     // This datasource is used to generate actual tile geometry
     // Is set true for any source assigned in a Scene Layer and when the layer is not disabled
     bool m_generateGeometry = false;
@@ -192,6 +198,8 @@ protected:
     std::vector<RasterSource*> m_rasterSources;
 
     std::unique_ptr<DataSource> m_sources;
+
+    std::map<TileID, std::weak_ptr<DataTask>> m_dataTasks;
 };
 
 }

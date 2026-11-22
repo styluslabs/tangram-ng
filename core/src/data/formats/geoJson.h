@@ -8,7 +8,7 @@
 
 namespace Tangram {
 
-class TileTask;
+class DataTask;
 
 namespace GeoJson {
 
@@ -28,7 +28,7 @@ Feature getFeature(const JsonValue& _in, const Transform& _proj, int32_t _source
 
 Layer getLayer(const JsonValue& _in, const Transform& _proj, int32_t _sourceId);
 
-std::shared_ptr<TileData> parseTile(const TileTask& _task, int32_t _sourceId);
+std::shared_ptr<TileData> parseTile(const DataTask& _task, int32_t _sourceId);
 
 } // namespace GeoJson
 

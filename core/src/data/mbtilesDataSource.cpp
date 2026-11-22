@@ -129,7 +129,7 @@ MBTilesDataSource::MBTilesDataSource(Platform& _platform, std::string _name, std
 // need explicit destructor since MBTilesQueries is incomplete in header
 MBTilesDataSource::~MBTilesDataSource() {}
 
-bool MBTilesDataSource::loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) {
+bool MBTilesDataSource::loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) {
 
     // currently, DataSource.level is always zero because SceneLoader doesn't use DataSource::setNext()
     if (m_offlineMode) {
@@ -159,9 +159,9 @@ bool MBTilesDataSource::loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb
             LOGTO(">>> DB query for %s %s",
                   _task->source() ? _task->source()->name().c_str() : "?", tileId.toString().c_str());
 
-            auto& task = static_cast<BinaryTileTask&>(*_task);
+            auto& task = (*_task);
             auto tileData = std::make_unique<std::vector<char>>();
-            // RasterTileTask::hasData() doesn't check if rawTileData is empty - it probably should, but
+            // DataTask::hasData() doesn't check if rawTileData is empty - it probably should, but
             //  let's not set rawTileData to empty vector, to match NetworkDataSource behavior
             int64_t createdAt = 0;
             getTileData(tileId, *tileData, createdAt, task.offlineId);
@@ -171,26 +171,26 @@ bool MBTilesDataSource::loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb
             // if tile is expired, request from network, falling back to stale tile on failure
             int64_t minCreatedAt = m_maxCacheAge > (1<<30) ? m_maxCacheAge
                                                            : int64_t(secSinceEpoch()) - m_maxCacheAge;
-            TileTaskCb stalecb;
+            DataTaskCb stalecb;
             if (next && m_cacheMode && createdAt < minCreatedAt) {
                 LOGV("%s - stale tile: %s", m_name.c_str(), tileId.toString().c_str());
                 // can't capture unique_ptr, and callback not guaranteed to be called so can't use bare ptr
                 // ... and we don't want to put stale data in rawTileData or we'd need a flag to skip writing
                 //  back to DB (erroneously updating creation time) should network request fail
                 std::shared_ptr<std::vector<char>> staleData(std::move(tileData));
-                stalecb.func = [_cb, staleData](std::shared_ptr<TileTask> _task2) {
+                stalecb.func = [_cb, staleData](std::shared_ptr<DataTask> _task2) {
                     auto prana2 = _task2->prana();  // lock Scene when running callback on thread
                     if (!prana2) { return; }
 
                     if (!_task2->hasData()) {
-                        static_cast<BinaryTileTask&>(*_task2).rawTileData = staleData;
+                        (*_task2).rawTileData = staleData;
                     }
                     _cb.func(_task2);
                 };
             }
 
             if (tileData && !tileData->empty()) {
-                task.rawTileData = std::move(tileData);  // known data race w/ TileTask::hasData() on main thread
+                task.rawTileData = std::move(tileData);  // known data race w/ DataTask::hasData() on main thread
                 LOGV("%s - loaded tile: %s, %d bytes", m_name.c_str(), tileId.toString().c_str(), task.rawTileData->size());
 
                 _cb.func(_task);
@@ -216,20 +216,20 @@ bool MBTilesDataSource::loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb
     return loadNextSource(_task, _cb);
 }
 
-bool MBTilesDataSource::loadNextSource(std::shared_ptr<TileTask> _task, TileTaskCb _cb) {
+bool MBTilesDataSource::loadNextSource(std::shared_ptr<DataTask> _task, DataTaskCb _cb) {
     if (!next) { return false; }
 
     if (!m_db) {
         return next->loadTileData(_task, _cb);
     }
 
-    // Intercept TileTaskCb to store result from next source.
-    TileTaskCb cb{[this, _cb](std::shared_ptr<TileTask> _task) {
+    // Intercept DataTaskCb to store result from next source.
+    DataTaskCb cb{[this, _cb](std::shared_ptr<DataTask> _task) {
         // it is expected that the DataSource `next` has called _task->prana() to lock the Scene
         //  if this callback is not run on the main thread
         if (_task->hasData()) {
 
-            auto& task = static_cast<BinaryTileTask&>(*_task);
+            auto& task = (*_task);
             std::shared_ptr<std::vector<char>> tileData = task.rawTileData;
             auto& zin = *task.rawTileData;
             if (zin.size() > 10 && zin[0] == 0x1F && (unsigned char)zin[1] == 0x8B) {
@@ -270,7 +270,7 @@ bool MBTilesDataSource::loadNextSource(std::shared_ptr<TileTask> _task, TileTask
                 auto prana = _task->prana();  // lock Scene when running callback on thread
                 if (!prana) { return; }
 
-                auto& task = static_cast<BinaryTileTask&>(*_task);
+                auto& task = (*_task);
                 task.rawTileData = std::make_shared<std::vector<char>>();
 
                 int64_t tileAge = 0;
@@ -450,7 +450,7 @@ bool MBTilesDataSource::getTileData(const TileID& _tileId,
     if (offlineId > 0) {
         return m_queries->getOffline.bind(z, _tileId.x, y).exec([&](int, const char* tileid){
             if (m_queries->putOffline.bind(tileid, std::abs(offlineId)).exec()) {
-                _data.push_back('\0');  // make TileTask::hasData() true if offline id written successfully
+                _data.push_back('\0');  // make DataTask::hasData() true if offline id written successfully
             }
         });
     }

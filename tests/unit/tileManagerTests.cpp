@@ -3,6 +3,7 @@
 #include "data/tileSource.h"
 #include "mockPlatform.h"
 #include "data/rasterSource.h"
+#include "data/tileData.h"
 #include "gl/texture.h"
 #include "scene/scene.h"
 #include "tile/tileBuilder.h"
@@ -38,9 +39,9 @@ struct TestTileWorker : TileTaskQueue {
     }
 
     void run(std::shared_ptr<TileTask> task) {
-        if (task->source()->isRaster()) {
-            // raster: decode texture (tile geometry not needed for tests)
-            REQUIRE(builder);
+        REQUIRE(task->isDataDone());
+        if (builder) {
+            // decodes raster textures
             task->process(*builder);
         } else {
             task->setTile(std::make_unique<Tile>(task->tileId(),
@@ -51,13 +52,13 @@ struct TestTileWorker : TileTaskQueue {
         processedCount++;
     }
 
+    // process first task w/ data loaded
     void processTask() {
-        while (!tasks.empty()) {
-            auto task = tasks.front();
-            tasks.pop_front();
-            if (task->isCanceled()) {
-                continue;
-            }
+        for (auto it = tasks.begin(); it != tasks.end();) {
+            auto task = *it;
+            if (task->isCanceled()) { it = tasks.erase(it); continue; }
+            if (!task->isDataDone()) { ++it; continue; }
+            tasks.erase(it);
             run(task);
             break;
         }
@@ -70,7 +71,8 @@ struct TestTileWorker : TileTaskQueue {
     }
 
     void processAll() {
-        while (!tasks.empty()) { processTask(); }
+        int n = -1;
+        while (n != processedCount) { n = processedCount; processTask(); }
     }
 
     void dropTask() {
@@ -87,9 +89,9 @@ struct ImmediateData : TileSource::DataSource {
     int& count;
     ImmediateData(int& _count) : count(_count) {}
 
-    bool loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) override {
+    bool loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) override {
         count++;
-        static_cast<BinaryTileTask&>(*_task).rawTileData = std::make_shared<std::vector<char>>(1, 'x');
+        _task->rawTileData = std::make_shared<std::vector<char>>(1, 'x');
         _cb.func(_task);
         return true;
     }
@@ -103,7 +105,7 @@ struct TestTileSource : TileSource {
         m_generateGeometry = true;
     }
 
-    std::shared_ptr<TileData> parse(const TileTask& _task) const override { return nullptr; }
+    std::shared_ptr<TileData> parse(const DataTask& _task) const override { return std::make_shared<TileData>(); }
 };
 
 // 2x2 RGBA PNG (empty raster texture is 1x1)
@@ -116,20 +118,20 @@ static const std::vector<char> testPng = {
 
 // raster data source w/ requests completed by test
 struct MockRasterData : TileSource::DataSource {
-    struct Request { std::shared_ptr<TileTask> task; TileTaskCb cb; };
+    struct Request { std::shared_ptr<DataTask> task; DataTaskCb cb; };
     std::vector<Request> pending;
     std::map<TileID, int> requests;  // number of requests per tile (x, y, z only)
     std::map<TileID, int> cancels;
 
     static TileID key(TileID id) { return TileID(id.x, id.y, id.z); }
 
-    bool loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) override {
+    bool loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) override {
         requests[key(_task->tileId())]++;
         pending.push_back({_task, _cb});
         return true;
     }
 
-    void cancelLoadingTile(TileTask& _task) override { cancels[key(_task.tileId())]++; }
+    void cancelLoadingTile(DataTask& _task) override { cancels[key(_task.tileId())]++; }
 
     int numRequests() const {
         int n = 0;
@@ -146,7 +148,7 @@ struct MockRasterData : TileSource::DataSource {
             it = pending.erase(it);
             if (req.task->isCanceled()) { continue; }
             if (ok) {
-                static_cast<BinaryTileTask&>(*req.task).rawTileData = std::make_shared<std::vector<char>>(testPng);
+                req.task->rawTileData = std::make_shared<std::vector<char>>(testPng);
             }
             req.cb.func(req.task);
             ++n;

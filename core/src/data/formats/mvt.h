@@ -11,7 +11,7 @@
 namespace Tangram {
 
 class Tile;
-class TileTask;
+class DataTask;
 class MapProjection;
 
 namespace Mvt {
@@ -57,7 +57,7 @@ namespace Mvt {
 
     Layer getLayer(ParserContext& _ctx, protobuf::message _layerIn);
 
-    std::shared_ptr<TileData> parseTile(const TileTask& _task, int32_t _sourceId);
+    std::shared_ptr<TileData> parseTile(const DataTask& _task, int32_t _sourceId);
 
 } // namespace Mvt
 

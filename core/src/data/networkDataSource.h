@@ -11,9 +11,9 @@ public:
 
     NetworkDataSource(DataSourceContext& _context, std::string url, UrlOptions options);
 
-    bool loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) override;
+    bool loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) override;
 
-    void cancelLoadingTile(TileTask& _task) override;
+    void cancelLoadingTile(DataTask& _task) override;
 
     static std::string tileCoordinatesToQuadKey(const TileID& tile);
 

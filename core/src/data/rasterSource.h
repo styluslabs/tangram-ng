@@ -12,8 +12,6 @@
 
 namespace Tangram {
 
-class RasterTileTask;
-
 class RasterSource : public TileSource {
 
     using Cache = std::map<TileID, std::weak_ptr<Texture>>;
@@ -23,21 +21,22 @@ class RasterSource : public TileSource {
 
     std::shared_ptr<Texture> m_emptyTexture;
 
-    friend class RasterTileTask;
+    friend class TileTask;
     friend class TileSource;
     friend class FrameInfo;
 protected:
     std::shared_ptr<TileData> m_tileData;
 
-    std::shared_ptr<TileData> parse(const TileTask& _task) const override;
+    std::shared_ptr<TileData> parse(const DataTask& _task) const override;
 
-    std::shared_ptr<RasterTileTask> createRasterTask(TileID _tileId, bool subTask);
+    // decoded texture is removed from cache when deleted
+    std::shared_ptr<Texture> createTexture(TileID _tile, const std::vector<char>& _rawTileData);
 
-    void addRasterTask(TileTask& _tileTask);
+    // add texture to cache (main thread), returning cached texture if already present
+    std::shared_ptr<Texture> cacheTexture(const TileID& _tileId, std::shared_ptr<Texture> _texture);
 
-    std::unique_ptr<Texture> createTexture(TileID _tile, const std::vector<char>& _rawTileData);
-
-    std::shared_ptr<Texture> cacheTexture(const TileID& _tileId, std::unique_ptr<Texture> _texture);
+    // decode texture of _task if not done yet (worker thread)
+    void decode(DataTask& _task);
 
 public:
 
@@ -59,7 +58,7 @@ public:
 
     Raster getRaster(ProjectedMeters _meters);
 
-    std::shared_ptr<TileTask> createTask(TileID _tile) override;
+    std::shared_ptr<DataTask> getDataTask(TileID _tile) override;
 
     bool isRaster() const override { return true; }
 

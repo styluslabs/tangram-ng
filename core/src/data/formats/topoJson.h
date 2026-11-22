@@ -10,7 +10,7 @@
 
 namespace Tangram {
 
-class TileTask;
+class DataTask;
 
 namespace TopoJson {
 
@@ -35,7 +35,7 @@ Feature getFeature(const JsonValue& _geometry, const Topology& _topology, int32_
 
 Layer getLayer(JsonValue::MemberIterator& _object, const Topology& _topology, int32_t _sourceId);
 
-std::shared_ptr<TileData> parseTile(const TileTask& _task, int32_t _sourceId);
+std::shared_ptr<TileData> parseTile(const DataTask& _task, int32_t _sourceId);
 
 } // namespace TopoJson
 

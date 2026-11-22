@@ -1,25 +1,24 @@
 #include "tile/tileTask.h"
 
-#include "data/tileSource.h"
-#include "scene/scene.h"
+#include "data/rasterSource.h"
 #include "tile/tile.h"
 #include "tile/tileBuilder.h"
-#include "util/mapProjection.h"
 
 namespace Tangram {
 
-TileTask::TileTask(const TileID& _tileId, TileSource* _source) :
+bool DataTask::hasData() const {
+    return (rawTileData && !rawTileData->empty()) || texture || (m_source && m_source->isClient());
+}
+
+TileTask::TileTask(const TileID& _tileId, TileSource* _source, std::vector<std::shared_ptr<DataTask>>&& _data) :
     m_tileId(_tileId),
     m_source(_source),
-    m_sourceId(_source ? _source->id() : 0),
-    m_sourceGeneration(_source ? _source->generation() : 0),
-    m_ready(false),
-    m_canceled(false),
-    m_needsLoading(true),
-    m_priority(0),
-    m_proxyState(false) {}
+    m_data(std::move(_data)),
+    m_sourceId(_source->id()),
+    m_sourceGeneration(_source->generation()) {
 
-TileTask::~TileTask() {}
+    for (auto& data : m_data) { ++data->users; }
+}
 
 std::unique_ptr<Tile> TileTask::getTile() {
     return std::move(m_tile);
@@ -30,33 +29,54 @@ void TileTask::setTile(std::unique_ptr<Tile>&& _tile) {
     m_ready = true;
 }
 
+bool TileTask::isDataDone() const {
+    for (auto& data : m_data) {
+        if (!data->isDone()) { return false; }
+    }
+    return true;
+}
+
+void TileTask::release() {
+    for (auto& data : m_data) {
+        if (--data->users <= 0 && !data->isDone()) {
+            data->cancel();
+            data->source()->cancelLoadingTile(*data);
+        }
+    }
+}
+
 void TileTask::process(TileBuilder& _tileBuilder) {
 
-    auto tileData = m_source->parse(*this);
-
-    if (tileData) {
-        m_tile = std::make_unique<Tile>(m_tileId, m_source->id(), m_source->generation());
-        _tileBuilder.build(*m_tile, *tileData, *m_source);
-        m_ready = true;
-    } else {
-        cancel();
+    for (auto& data : m_data) {
+        if (data->source()->isRaster()) { static_cast<RasterSource*>(data->source())->decode(*data); }
     }
+
+    auto tileData = m_source->parse(*m_data[0]);
+    if (!tileData) {
+        cancel();
+        return;
+    }
+
+    m_tile = std::make_unique<Tile>(m_tileId, m_source->id(), m_source->generation());
+    // rasters: tile's own texture (raster source) and textures of its raster sources
+    for (auto& data : m_data) {
+        if (!data->source()->isRaster()) { continue; }
+        auto texture = data->texture ? data->texture : static_cast<RasterSource*>(data->source())->emptyTexture();
+        m_tile->rasters().emplace_back(data->tileId(), texture);
+    }
+    _tileBuilder.build(*m_tile, *tileData, *m_source);
+    m_ready = true;
 }
 
 void TileTask::complete() {
-
-    for (auto& subTask : m_subTasks) {
-        //assert(subTask->isReady());
-        subTask->complete(*this);
-    }
-
-}
-
-// Getting ScenePrana into each TileSource so that it can be set when TileTask is created would be messier
-void TileTask::setScenePrana(std::weak_ptr<ScenePrana> _prana) {
-    m_scenePrana = _prana;
-    for (auto& subTask : m_subTasks) {
-        subTask->setScenePrana(_prana);
+    // RasterSource texture cache is not thread-safe, so add textures on main thread
+    size_t ii = 0;
+    for (auto& data : m_data) {
+        if (!data->source()->isRaster()) { continue; }
+        auto& raster = m_tile->rasters()[ii++];
+        if (data->texture) {
+            raster.texture = static_cast<RasterSource*>(data->source())->cacheTexture(data->tileId(), data->texture);
+        }
     }
 }
 

@@ -49,34 +49,23 @@ struct TileManager::TileEntry {
         return bool(task) && task->isCanceled();
     }
 
+    // task not yet dispatched or has data not yet loading (e.g. ClientDataSource w/ pending data)
     bool needsLoading() {
         if (bool(tile)) { return false; }
         if (!task) { return true; }
         if (task->isCanceled()) { return false; }
-        if (task->needsLoading()) { return true; }
-
-        for (auto& subtask : task->subTasks()) {
-            if (subtask->needsLoading() && !subtask->isCanceled()) { return true; }
+        if (!task->isQueued()) { return true; }
+        for (auto& data : task->data()) {
+            if (data->needsLoading() && !data->isCanceled()) { return true; }
         }
         return false;
     }
 
-    // Complete task only when
-    // - task still exists
-    // - task has a tile ready
-    // - tile has all rasters set
+    // Complete task when it has a tile ready
     bool completeTileTask() {
         if (bool(task) && task->isReady()) {
-
-            for (auto& subtask : task->subTasks()) {
-                if (!subtask->isReady() && !subtask->isCanceled()) { return false; }
-            }
-
             task->complete();
-            --task->shareCount;
-            for (auto& subtask : task->subTasks()) {
-              --subtask->shareCount;
-            }
+            task->release();
             tile = task->getTile();
             task.reset();
             numMissingRasters = -1;  // tile for ClientDataSource can be replaced w/o new TileEntry
@@ -88,17 +77,8 @@ struct TileManager::TileEntry {
 
     void clearTask() {
         if (!task) { return; }
-        for (auto& subtask : task->subTasks()) {
-            if (--subtask->shareCount <= 0 && !subtask->isCanceled()) {
-                subtask->cancel();
-                subtask->source()->cancelLoadingTile(*subtask);
-            }
-        }
-        task->subTasks().clear();
-        if (--task->shareCount <= 0 && !task->isCanceled()) {
-            task->cancel();
-            task->source()->cancelLoadingTile(*task);
-        }
+        task->cancel();
+        task->release();
         task.reset();
     }
 
@@ -122,17 +102,12 @@ TileManager::TileManager(Platform& platform, TileTaskQueue& _tileWorker, std::we
     m_tileCache = std::unique_ptr<TileCache>(new TileCache(DEFAULT_CACHE_SIZE));
 
     // Callback to pass task from Download-Thread to Worker-Queue
-    m_dataCallback = TileTaskCb{[&](std::shared_ptr<TileTask> task) {
-
-        if (task->isReady()) {
-             platform.requestRender();
-
-        } else if (task->hasData()) {
-            m_workers.enqueue(task);
-
-        } else {
-            task->cancel();
-        }
+    m_dataCallback = DataTaskCb{[&](std::shared_ptr<DataTask> task) {
+        // failed data is canceled, so it is requested again by the next TileTask needing it
+        if (!task->hasData()) { task->cancel(); }
+        task->setDone();
+        m_workers.notify();
+        platform.requestRender();
     }};
 }
 
@@ -141,12 +116,11 @@ TileManager::~TileManager() {}  //m_tileSets.clear();
 void TileManager::setTileSources(const std::vector<std::shared_ptr<TileSource>>& _sources) {
 
     m_tileCache->clear();
-    assert(m_tileSets.empty() && m_auxTileSets.empty() && "setTileSources() should only be called once!");
+    assert(m_tileSets.empty() && "setTileSources() should only be called once!");
     for (const auto& source : _sources) {
+        // sources w/o geometry are only used as rasters
         if (source->generateGeometry()) {
             m_tileSets.emplace_back(source);
-        } else {
-            m_auxTileSets.emplace_back(source);
         }
     }
     while (m_tileSets.size() > MAX_TILE_SETS) { m_tileSets.pop_back(); }
@@ -275,16 +249,9 @@ bool TileManager::updateTileSets(const ViewState& _view) {
         }
     }
 
-    for (auto& tileSet : m_auxTileSets) {
-        auto it = tileSet.tiles.begin();
-        while (it != tileSet.tiles.end()) {
-            if (!it->second.task || it->second.task->isReady() || it->second.task->isCanceled()) {
-                it->second.task.reset();  // avoid call to clearTask() in ~TileEntry()
-                it = tileSet.tiles.erase(it);
-            } else {
-                ++it;
-            }
-        }
+    for (auto& tileSet : m_tileSets) {
+        tileSet.source->sweepDataTasks();
+        for (auto& raster : tileSet.source->rasterSources()) { raster->sweepDataTasks(); }
     }
 
     loadTiles();
@@ -466,8 +433,8 @@ void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
 #ifdef TANGRAM_DEBUG_TILESETS //0 && LOG_LEVEL >= 3
         size_t rasterLoading = 0, rasterDone = 0;
         if (entry.task) {
-            for (auto &raster : entry.task->subTasks()) {
-                if (raster->isReady()) { rasterDone++; }
+            for (auto &raster : entry.task->data()) {
+                if (raster->isDone()) { rasterDone++; }
                 else { rasterLoading++; }
             }
         }
@@ -558,51 +525,22 @@ void TileManager::enqueueTask(TileSet& _tileSet, const TileID& _tileID,
     m_loadTasks.insert(it, {distance, &_tileSet, _tileID});
 }
 
-TileManager::TileSet* TileManager::findTileSet(int64_t sourceId) {
-    for (auto& ts : m_tileSets) {
-        if (ts.source->id() == sourceId) { return &ts; }
-    }
-    for (auto& ts : m_auxTileSets) {
-        if (ts.source->id() == sourceId) { return &ts; }
-    }
-    return nullptr;
-}
-
 void TileManager::loadTiles() {
-
-    if (m_loadTasks.empty()) { return; }
 
     for (auto& loadTask : m_loadTasks) {
         TileSet* tileSet = loadTask.tileSet;
-        auto tileIt = tileSet->tiles.find(loadTask.tileID);
-        auto tileTask = tileIt->second.task;
+        auto& task = tileSet->tiles.find(loadTask.tileID)->second.task;
 
-        for (auto& subtask : tileTask->subTasks()) {
-            // needsLoading() will be false if, e.g., texture was already cached by RasterSource
-            if (!subtask->needsLoading()) { ++subtask->shareCount; continue; }
-            TileSet* ts = findTileSet(subtask->sourceId());
-            if (!ts) { continue; }  // should never happen
-
-            auto it = ts->tiles.find(subtask->tileId());
-            if (it != ts->tiles.end()) {
-                if (it->second.task && !it->second.task->isReady() && !it->second.task->isCanceled()) {
-                    subtask = it->second.task;
-                }
-            } else if (!ts->source->generateGeometry()) {
-                // add to aux tile set - this will be the master task for any subsequent duplicates
-                std::shared_ptr<Tile> dummy;
-                auto res = ts->tiles.emplace(subtask->tileId(), dummy);
-                if (res.second) {
-                    res.first->second.task = subtask;
-                }
-            }
-            // shareCount > 1 prevents tile cancelation (shareCount decremented by cancel and complete)
-            ++subtask->shareCount;
+        for (auto& data : task->data()) {
+            // data shared w/ other tasks may already be loading or loaded
+            if (!data->needsLoading()) { continue; }
+            data->setScenePrana(m_scenePrana);
+            data->source()->loadTileData(data, m_dataCallback);
         }
-        ++tileTask->shareCount;
-
-        tileTask->setScenePrana(m_scenePrana);
-        tileSet->source->loadTileData(tileTask, m_dataCallback);
+        if (!task->isQueued()) {
+            task->setQueued();
+            m_workers.enqueue(task);
+        }
 
         LOGTO("Load Tile: %s %s", tileSet->source->name().c_str(), loadTask.tileID.toString().c_str());
     }
@@ -667,21 +605,11 @@ void TileManager::setCacheSize(size_t _cacheSize) {
 }
 
 bool TileManager::tasksInFlight() const {
-    // a task is in flight once loadTiles() has dispatched it (shareCount > 0) and data loading has
-    //  started (!needsLoading()), until it is ready or canceled
-    auto inFlight = [](const TileTask& t) {
-        return !t.isCanceled() && !t.needsLoading() && !t.isReady();
-    };
-    for (auto* sets : {&m_tileSets, &m_auxTileSets}) {
-        for (auto& ts : *sets) {
-            for (auto& kv : ts.tiles) {
-                auto& task = kv.second.task;
-                if (!task || task->shareCount <= 0) { continue; }
-                if (inFlight(*task)) { return true; }
-                for (auto& subtask : task->subTasks()) {
-                    if (inFlight(*subtask)) { return true; }
-                }
-            }
+    // a task is in flight once loadTiles() has dispatched it, until it is ready or canceled
+    for (auto& ts : m_tileSets) {
+        for (auto& kv : ts.tiles) {
+            auto& task = kv.second.task;
+            if (task && task->isQueued() && !task->isReady() && !task->isCanceled()) { return true; }
         }
     }
     return false;

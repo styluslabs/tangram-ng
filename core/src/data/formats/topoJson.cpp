@@ -245,9 +245,9 @@ Layer TopoJson::getLayer(JsonValue::MemberIterator& _objectIt, const Topology& _
 
 }
 
-std::shared_ptr<TileData> TopoJson::parseTile(const TileTask& _task, int32_t _source) {
+std::shared_ptr<TileData> TopoJson::parseTile(const DataTask& _task, int32_t _source) {
 
-    auto& task = static_cast<const BinaryTileTask&>(_task);
+    auto& task = (_task);
 
     std::shared_ptr<TileData> tileData = std::make_shared<TileData>();
 

@@ -57,51 +57,51 @@ const char* TileSource::mimeType() const {
 }
 
 std::shared_ptr<TileTask> TileSource::createTask(TileID _tileId) {
-    auto task = std::make_shared<BinaryTileTask>(_tileId, this);
+    std::vector<std::shared_ptr<DataTask>> data = { getDataTask(_tileId) };
+    for (auto& source : m_rasterSources) {
+        data.push_back(source->getDataTask(source->subTaskTileID(*this, _tileId)));
+    }
+    return std::make_shared<TileTask>(_tileId, this, std::move(data));
+}
 
-    addRasterTasks(*task);
-
+std::shared_ptr<DataTask> TileSource::getDataTask(TileID _tileId) {
+    auto& entry = m_dataTasks[_tileId];
+    auto task = entry.lock();
+    if (!task || task->isCanceled()) {
+        task = std::make_shared<DataTask>(_tileId, this);
+        entry = task;
+    }
     return task;
 }
 
-void TileSource::addRasterTasks(TileTask& _task) {
-
-    for (auto& source : m_rasterSources) {
-        source->addRasterTask(_task);
+void TileSource::sweepDataTasks() {
+    for (auto it = m_dataTasks.begin(); it != m_dataTasks.end();) {
+        if (it->second.expired()) { it = m_dataTasks.erase(it); } else { ++it; }
     }
 }
 
 void TileSource::clearData() {
 
     if (m_sources) { m_sources->clear(); }
+    m_dataTasks.clear();
 
     m_generation++;
 }
 
-void TileSource::loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) {
+void TileSource::loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) {
 
     assert(_task->tileId().z <= m_zoomOptions.maxZoom);
-    if (m_sources) {
-        if (_task->needsLoading()) {
-            if (m_sources->loadTileData(_task, _cb)) {
-                _task->startedLoading();
-            } else {
-                // no source could start loading: report failure (task has no data) so callers waiting on the
-                //  callback are not left hanging; TileManager handles this like a failed network request
-                _task->startedLoading();
-                _cb.func(_task);
-            }
-        } else if(_task->hasData() && _task->shareCount < 2) {
+    if (m_sources && _task->needsLoading()) {
+        _task->startedLoading();
+        if (!m_sources->loadTileData(_task, _cb)) {
+            // no source could start loading: report failure (task has no data) so callers waiting on the
+            //  callback are not left hanging; TileManager handles this like a failed network request
             _cb.func(_task);
         }
     }
-
-    for (auto& subTask : _task->subTasks()) {
-        subTask->source()->loadTileData(subTask, _cb);
-    }
 }
 
-std::shared_ptr<TileData> TileSource::parse(const TileTask& _task) const {
+std::shared_ptr<TileData> TileSource::parse(const DataTask& _task) const {
     switch (m_format) {
     case Format::TopoJson: return TopoJson::parseTile(_task, m_id);
     case Format::GeoJson: return GeoJson::parseTile(_task, m_id);
@@ -111,8 +111,7 @@ std::shared_ptr<TileData> TileSource::parse(const TileTask& _task) const {
     return nullptr;
 }
 
-void TileSource::cancelLoadingTile(TileTask& _task) {
-    // handling of shareCount and subtasks now done in TileManager::TileEntry::clearTask()
+void TileSource::cancelLoadingTile(DataTask& _task) {
     if (m_sources) { m_sources->cancelLoadingTile(_task); }
 }
 

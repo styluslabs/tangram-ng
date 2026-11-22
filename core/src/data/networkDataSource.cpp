@@ -95,7 +95,7 @@ std::string NetworkDataSource::buildUrlForTile(const TileID& tile, const std::st
     return url;
 }
 
-bool NetworkDataSource::loadTileData(std::shared_ptr<TileTask> task, TileTaskCb callback) {
+bool NetworkDataSource::loadTileData(std::shared_ptr<DataTask> task, DataTaskCb callback) {
 
     if (task->rawSource != this->level) {
         LOGE("NetworkDataSource must be last!");
@@ -134,7 +134,7 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<TileTask> task, TileTaskCb 
             return;
         }
 
-        auto& dlTask = static_cast<BinaryTileTask&>(*task);
+        auto& dlTask = (*task);
         dlTask.urlRequestHandle = 0;
 
         if (response.error) {
@@ -145,14 +145,14 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<TileTask> task, TileTaskCb 
         callback.func(std::move(task));
     };
 
-    auto& dlTask = static_cast<BinaryTileTask&>(*task);
+    auto& dlTask = (*task);
     dlTask.urlRequestHandle = m_context.getPlatform().startUrlRequest(url, m_options.httpOptions,
                                                                       std::move(onRequestFinish));
     return true;
 }
 
-void NetworkDataSource::cancelLoadingTile(TileTask& task) {
-    auto& dlTask = static_cast<BinaryTileTask&>(task);
+void NetworkDataSource::cancelLoadingTile(DataTask& task) {
+    auto& dlTask = (task);
     if (dlTask.urlRequestHandle) {
         // we expect callback to clear urlRequestHandle
         m_context.getPlatform().cancelUrlRequest(dlTask.urlRequestHandle);

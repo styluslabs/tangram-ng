@@ -326,11 +326,11 @@ Layer Mvt::getLayer(ParserContext& _ctx, protobuf::message _layerIn) {
     return layer;
 }
 
-std::shared_ptr<TileData> Mvt::parseTile(const TileTask& _task, int32_t _sourceId) {
+std::shared_ptr<TileData> Mvt::parseTile(const DataTask& _task, int32_t _sourceId) {
 
     auto tileData = std::make_shared<TileData>();
 
-    auto& task = static_cast<const BinaryTileTask&>(_task);
+    auto& task = (_task);
 
     protobuf::message item(task.rawTileData->data(), task.rawTileData->size());
     ParserContext ctx(_sourceId);

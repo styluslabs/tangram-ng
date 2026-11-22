@@ -20,7 +20,7 @@ public:
 
     ~MBTilesDataSource() override;
 
-    bool loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) override;
+    bool loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) override;
 
     void clear() override {}
 
@@ -29,7 +29,7 @@ public:
 private:
     bool getTileData(const TileID& _tileId, std::vector<char>& _data, int64_t& _tileAge, int offlineId);
     bool storeTileData(const TileID& _tileId, const std::vector<char>& _data, int offlineId = 0);
-    bool loadNextSource(std::shared_ptr<TileTask> _task, TileTaskCb _cb);
+    bool loadNextSource(std::shared_ptr<DataTask> _task, DataTaskCb _cb);
 
     void openMBTiles();
     bool testSchema(SQLiteDB& db);

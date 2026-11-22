@@ -43,8 +43,11 @@ void TileWorker::run(Worker* instance) {
         {
             std::unique_lock<std::mutex> lock(m_mutex);
 
+            // tasks wait in queue until their data is loaded
+            auto processable = [](const auto& t) { return t->isCanceled() || t->isDataDone(); };
             m_condition.wait(lock, [&] {
-                return (!m_queue.empty() && m_sceneComplete) || !m_running || instance->tileBuilder;
+                return (m_sceneComplete && std::any_of(m_queue.begin(), m_queue.end(), processable))
+                    || !m_running || instance->tileBuilder;
             });
 
             if (instance->tileBuilder) {
@@ -76,6 +79,9 @@ void TileWorker::run(Worker* instance) {
             // Pop highest priority tile from queue
             auto it = std::min_element(m_queue.begin(), m_queue.end(),
                 [](const auto& a, const auto& b) {
+                    if (a->isDataDone() != b->isDataDone()) {
+                        return a->isDataDone();
+                    }
                     if (a->isProxy() != b->isProxy()) {
                         return !a->isProxy();
                     }
@@ -86,6 +92,7 @@ void TileWorker::run(Worker* instance) {
                     return a->getPriority() < b->getPriority();
                 });
 
+            if (!(*it)->isDataDone()) { continue; }
             task = std::move(*it);
             m_queue.erase(it);
         }
@@ -108,6 +115,11 @@ void TileWorker::setScene(Scene& _scene) {
         }
         m_condition.notify_all();
     }
+}
+
+void TileWorker::notify() {
+    std::unique_lock<std::mutex> lock(m_mutex);
+    m_condition.notify_all();
 }
 
 void TileWorker::enqueue(std::shared_ptr<TileTask> task) {

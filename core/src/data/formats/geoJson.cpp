@@ -158,9 +158,9 @@ Layer GeoJson::getLayer(const JsonValue& _in, const Transform& _proj, int32_t _s
 
 }
 
-std::shared_ptr<TileData> GeoJson::parseTile(const TileTask& _task, int32_t _sourceId) {
+std::shared_ptr<TileData> GeoJson::parseTile(const DataTask& _task, int32_t _sourceId) {
 
-    auto& task = static_cast<const BinaryTileTask&>(_task);
+    auto& task = (_task);
 
     std::shared_ptr<TileData> tileData = std::make_shared<TileData>();
 

@@ -113,12 +113,9 @@ protected:
     // check cache for proxy for new tile
     void updateProxyTiles(TileSet& _tileSet, const TileID& _tileID, TileEntry& _tile);
 
-    TileSet* findTileSet(int64_t sourceId);
-
     int32_t m_tilesInProgress = 0;
 
     std::vector<TileSet> m_tileSets;
-    std::vector<TileSet> m_auxTileSets;
 
     /* Current tiles ready for rendering */
     std::vector<std::shared_ptr<Tile>> m_tiles;
@@ -136,7 +133,7 @@ protected:
     /* Callback for TileSource:
      * Passes TileTask back with data for further processing by <TileWorker>s
      */
-    TileTaskCb m_dataCallback;
+    DataTaskCb m_dataCallback;
 
     /* Temporary list of tiles that need to be loaded */
     struct TileLoadTask { double dist; TileSet* tileSet; TileID tileID; };

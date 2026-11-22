@@ -82,12 +82,6 @@ void ClientDataSource::PolygonBuilder::addPoint(LngLat point) {
     data->back().emplace_back(point.longitude, point.latitude);
 }
 
-std::shared_ptr<TileTask> ClientDataSource::createTask(TileID _tileId) {
-    auto task = std::make_shared<TileTask>(_tileId, this);
-    addRasterTasks(*task);
-    return task;
-}
-
 // TODO: pass scene's resourcePath to constructor to be used with `stringFromFile`
 ClientDataSource::ClientDataSource(Platform& _platform, const std::string& _name,
                                    const std::string& _url, bool _generateCentroids,
@@ -199,7 +193,7 @@ void ClientDataSource::generateTiles() {
     m_generation++;
 }
 
-void ClientDataSource::loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) {
+void ClientDataSource::loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) {
 
     if (m_hasPendingData) {
         return;
@@ -210,9 +204,6 @@ void ClientDataSource::loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb 
 
         _cb.func(_task);
     }
-
-    // Load subsources
-    TileSource::loadTileData(_task, _cb);
 }
 
 void ClientDataSource::clearFeatures() {
@@ -366,7 +357,7 @@ struct add_geometry {
     }
 };
 
-std::shared_ptr<TileData> ClientDataSource::parse(const TileTask& _task) const {
+std::shared_ptr<TileData> ClientDataSource::parse(const DataTask& _task) const {
 
     std::lock_guard<std::mutex> lock(m_mutexStore);
 

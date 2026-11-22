@@ -63,16 +63,15 @@ public:
     // Transform added feature data into tiles.
     void generateTiles();
 
-    void loadTileData(std::shared_ptr<TileTask> _task, TileTaskCb _cb) override;
-    std::shared_ptr<TileTask> createTask(TileID _tileId) override;
+    void loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb) override;
 
-    //void cancelLoadingTile(TileTask& _task) override {}
+    //void cancelLoadingTile(DataTask& _task) override {}
 
     bool isClient() const override { return true; }
 
 protected:
 
-    std::shared_ptr<TileData> parse(const TileTask& _task) const override;
+    std::shared_ptr<TileData> parse(const DataTask& _task) const override;
 
     struct Storage;
     std::unique_ptr<Storage> m_store;
