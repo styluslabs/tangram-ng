@@ -209,10 +209,6 @@ void TileManager::clearTileSet(int32_t _sourceId) {
 
 bool TileManager::updateTileSets(const View& _view) {
 
-    m_tiles.clear();
-    m_tilesInProgress = 0;
-    m_tileSetChanged = false;
-
     if (!getDebugFlag(DebugFlags::freeze_tiles)) {
 
         float maxEdge = 2 * _view.pixelScale() * float(MapProjection::tileSize());
@@ -263,10 +259,19 @@ bool TileManager::updateTileSets(const View& _view) {
         getVisibleTiles(getVisibleTiles, TileID(0,0,0), allActive);
     }
 
+    return updateTileSets(_view.state());
+}
+
+bool TileManager::updateTileSets(const ViewState& _view) {
+
+    m_tiles.clear();
+    m_tilesInProgress = 0;
+    m_tileSetChanged = false;
+
     for (auto& tileSet : m_tileSets) {
         // check if tile set is active for zoom (zoom might be below min_zoom)
-        if (tileSet.source->isActiveForZoom(_view.getZoom()) && tileSet.source->isVisible()) {
-            updateTileSet(tileSet, _view.state());
+        if (tileSet.source->isActiveForZoom(_view.zoom) && tileSet.source->isVisible()) {
+            updateTileSet(tileSet, _view);
         }
     }
 

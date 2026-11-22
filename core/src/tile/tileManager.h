@@ -98,6 +98,9 @@ protected:
         TileSet& operator=(TileSet&&) = default;
     };
 
+    // update tile sets for their visibleTiles
+    bool updateTileSets(const ViewState& _view);
+
     void updateTileSet(TileSet& tileSet, const ViewState& _view);
 
     void enqueueTask(TileSet& _tileSet, const TileID& _tileID, const ViewState& _view);
