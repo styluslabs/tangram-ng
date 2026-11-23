@@ -90,8 +90,6 @@ protected:
         std::set<TileID> visibleTiles;
         std::map<TileID, TileEntry> tiles;
 
-        int64_t sourceGeneration = 0;
-
         TileSet(const TileSet&) = delete;
         TileSet(TileSet&&) = default;
         TileSet& operator=(const TileSet&) = delete;
@@ -102,6 +100,10 @@ protected:
     bool updateTileSets(const ViewState& _view);
 
     void updateTileSet(TileSet& tileSet, const ViewState& _view);
+    void mergeVisibleTiles(TileSet& _tileSet, const ViewState& _view);
+    void findProxyTiles(TileSet& _tileSet, const ViewState& _view);
+    void updateEntries(TileSet& _tileSet, const ViewState& _view);
+    void updateMissingRasters(TileSet& _tileSet, const TileID& _tileId, TileEntry& _entry);
 
     void enqueueTask(TileSet& _tileSet, const TileID& _tileID, const ViewState& _view);
 

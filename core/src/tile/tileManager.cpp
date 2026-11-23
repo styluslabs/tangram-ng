@@ -271,29 +271,19 @@ bool TileManager::updateTileSets(const ViewState& _view) {
 }
 
 void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
-
     //FrameInfo::scope _trace("updateTileSet " + _tileSet.source->name());
+    mergeVisibleTiles(_tileSet, _view);
+    findProxyTiles(_tileSet, _view);
+    updateEntries(_tileSet, _view);
+}
 
-    if (_tileSet.sourceGeneration != _tileSet.source->generation()) {
-        _tileSet.sourceGeneration = _tileSet.source->generation();
-    }
+// add entries for new visible tiles, update visible flag, complete ready tasks, start loading
+void TileManager::mergeVisibleTiles(TileSet& _tileSet, const ViewState& _view) {
 
     auto& tiles = _tileSet.tiles;
     const auto& visibleTiles = _tileSet.visibleTiles;
-
-    // Pending proxy tiles too far from current zoom level will be canceled
-    int maxProxyZ = 0, minProxyZ = 0, maxVisS = 0;
-    if (!visibleTiles.empty()) {
-        int zmax = visibleTiles.begin()->z, zmin = visibleTiles.rbegin()->z;
-        maxProxyZ = zmin != zmax ? zmax + 2 : int(glm::round(_view.zoom + 1.f));
-        minProxyZ = zmin != zmax ? zmin - 3 : int(glm::round(_view.zoom - 2.f));
-        maxVisS = visibleTiles.begin()->s;
-    }
-
-    // Loop over visibleTiles and add any needed tiles to tileSet
     auto curTilesIt = tiles.begin();
     auto visTilesIt = visibleTiles.begin();
-
     auto generation = _tileSet.source->generation();
 
     while (visTilesIt != visibleTiles.end() || curTilesIt != tiles.end()) {
@@ -303,9 +293,6 @@ void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
 
         if (visTileId == curTileId) {
             // tiles in both sets match
-            assert(visTilesIt != visibleTiles.end() &&
-                   curTilesIt != tiles.end());
-
             auto& entry = curTilesIt->second;
             entry.setVisible(true);
 
@@ -313,30 +300,19 @@ void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
                 m_tileSetChanged = true;
             }
 
-            if (entry.needsLoading()) {
+            // NB: tiles from ClientDataSource are rebuilt when source generation changes
+            bool stale = entry.tile ? entry.tile->sourceGeneration() < generation && !entry.isInProgress()
+                : entry.isCanceled() && entry.task->sourceGeneration() < generation;
+            if (stale) {
+                entry.clearTask();
+                entry.task = _tileSet.source->createTask(visTileId);
+                enqueueTask(_tileSet, visTileId, _view);
+            } else if (entry.needsLoading()) {
                 // Not yet available - enqueue for loading
                 if (!entry.task) {
                     entry.task = _tileSet.source->createTask(visTileId);
                 }
                 enqueueTask(_tileSet, visTileId, _view);
-            }
-
-            // NB: Special handling to update tiles from ClientDataSource.
-            // Can be removed once ClientDataSource is immutable
-            if (entry.tile) {
-                auto sourceGeneration = entry.tile->sourceGeneration();
-                if ((sourceGeneration < generation) && !entry.isInProgress()) {
-                    // Tile needs update - enqueue for loading
-                    entry.task = _tileSet.source->createTask(visTileId);
-                    enqueueTask(_tileSet, visTileId, _view);
-                }
-            } else if (entry.isCanceled()) {
-                auto sourceGeneration = entry.task->sourceGeneration();
-                if (sourceGeneration < generation) {
-                    // Tile needs update - enqueue for loading
-                    entry.task = _tileSet.source->createTask(visTileId);
-                    enqueueTask(_tileSet, visTileId, _view);
-                }
             }
 
             if (entry.isInProgress()) {
@@ -349,10 +325,6 @@ void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
         } else if (curTileId > visTileId) {
             // tileSet is missing an element present in visibleTiles
             // NB: if (curTileId == NOT_A_TILE) it is always > visTileId
-            //     and if curTileId > visTileId, then visTileId cannot be
-            //     NOT_A_TILE. (for the current implementation of > operator)
-            assert(visTilesIt != visibleTiles.end());
-
             if (!addTile(_tileSet, visTileId)) {
                 // Not in cache - enqueue for loading
                 enqueueTask(_tileSet, visTileId, _view);
@@ -363,8 +335,6 @@ void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
 
         } else {
             // tileSet has a tile not present in visibleTiles
-            assert(curTilesIt != tiles.end());
-
             auto& entry = curTilesIt->second;
             if (entry.completeTileTask()) {
                 m_tileSetChanged = true;
@@ -373,11 +343,17 @@ void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
             ++curTilesIt;
         }
     }
+}
 
+// count proxies needed for visible tiles w/o tile; add cover tiles
+void TileManager::findProxyTiles(TileSet& _tileSet, const ViewState& _view) {
+
+    auto& tiles = _tileSet.tiles;
+    if (tiles.empty()) { return; }
     int minCurS = tiles.rbegin()->first.s; //, maxCurS = tiles.begin()->first.s;
     auto zoomBias = _tileSet.source->zoomBias();
-    // find proxy tiles
-    for (curTilesIt = tiles.begin(); curTilesIt != tiles.end(); ++curTilesIt) {
+
+    for (auto curTilesIt = tiles.begin(); curTilesIt != tiles.end(); ++curTilesIt) {
         auto& tileId = curTilesIt->first;
         auto& entry = curTilesIt->second;
         if (!entry.isVisible()) {
@@ -424,91 +400,91 @@ void TileManager::updateTileSet(TileSet& _tileSet, const ViewState& _view) {
             }
         }
     }
+}
 
-    // add ready tiles to m_tiles and remove tiles not in visibleTiles and not being used as proxy
-    for (curTilesIt = tiles.begin(); curTilesIt != tiles.end();) {
+// add ready tiles to m_tiles, update load priorities and remove tiles not visible and not used as proxy
+void TileManager::updateEntries(TileSet& _tileSet, const ViewState& _view) {
+
+    auto& tiles = _tileSet.tiles;
+    const auto& visibleTiles = _tileSet.visibleTiles;
+    // Pending proxy tiles too far from current zoom level will be canceled
+    int maxProxyZ = 0, minProxyZ = 0, maxVisS = 0;
+    if (!visibleTiles.empty()) {
+        int zmax = visibleTiles.begin()->z, zmin = visibleTiles.rbegin()->z;
+        maxProxyZ = zmin != zmax ? zmax + 2 : int(glm::round(_view.zoom + 1.f));
+        minProxyZ = zmin != zmax ? zmin - 3 : int(glm::round(_view.zoom - 2.f));
+        maxVisS = visibleTiles.begin()->s;
+    }
+
+    for (auto curTilesIt = tiles.begin(); curTilesIt != tiles.end();) {
         auto& tileId = curTilesIt->first;
         auto& entry = curTilesIt->second;
 
-#ifdef TANGRAM_DEBUG_TILESETS //0 && LOG_LEVEL >= 3
-        size_t rasterLoading = 0, rasterDone = 0;
-        if (entry.task) {
-            for (auto &raster : entry.task->data()) {
-                if (raster->isDone()) { rasterDone++; }
-                else { rasterLoading++; }
-            }
-        }
-        LOGD("%s > %s - ready:%d proxy:%d/%d loading:%d rDone:%d rLoading:%d canceled:%d",
-             _tileSet.source->name().c_str(), tileId.toString().c_str(), bool(entry.tile),
-             entry.getProxyCounter(), entry.m_proxies, entry.task && !entry.task->isReady(),
-             rasterDone, rasterLoading, entry.task && entry.task->isCanceled());
-#endif
-
         // keep cover tile while needed even if its task failed, so it isn't requested again every frame
         bool canLoad = (entry.isInProgress() && tileId.z < maxProxyZ && tileId.z > minProxyZ) || entry.m_cover;
-        if (entry.isVisible() || entry.m_keep || (entry.m_proxyCounter > 0 && (entry.tile || canLoad))) {
-            // kept cover tile is drawn only if needed as proxy
-            if (entry.tile && (entry.isVisible() || entry.m_proxyCounter > 0)) {
-                entry.tile->setProxyDepth(entry.m_proxyCounter > 0 ? std::max(maxVisS - tileId.s, 1) : 0);
-                m_tiles.push_back(entry.tile);
-                // check to see if a replacement is now available for missing raster
-                if (entry.numMissingRasters != 0) {
-                    // to persist numMissingRasters for cached tiles, we'd need to store in Tile itself, so
-                    //  instead we use a initial value of -1 to force check for new TileEntry, whether Tile
-                    //  is new or from cache
-                    auto& srcs = _tileSet.source->rasterSources();
-                    auto& rasters = entry.tile->rasters();
-                    size_t offset = rasters.size() - srcs.size();
-                    entry.numMissingRasters = 0;
-                    for (size_t ii = 0; ii < srcs.size(); ++ii) {
-                        auto& raster = rasters[ii+offset];
-                        TileID want = srcs[ii]->subTaskTileID(*_tileSet.source, tileId);
-                        bool missing = raster.texture == srcs[ii]->emptyTexture();
-                        if (!missing && raster.tileID.z >= want.z) { continue; }
-                        // keep checking for exact raster while using proxy (e.g. if loaded by another tile set)
-                        if (auto exact = srcs[ii]->getTexture(TileID(want.x, want.y, want.z))) {
-                            raster.tileID = TileID(want.x, want.y, want.z, tileId.s);
-                            raster.texture = exact;
-                            continue;
-                        }
-                        ++entry.numMissingRasters;
-                        if (!missing) { continue; }
-                        TileID id(want.x, want.y, want.z);
-                        do {
-                            id = id.getParent();
-                            auto proxy = srcs[ii]->getTexture(id);
-                            if (proxy) {
-                                raster.tileID = TileID(id.x, id.y, id.z, tileId.s);
-                                raster.texture = proxy;
-                                LOGD("Found proxy %s for missing '%s' subtask raster '%s' %s", id.toString().c_str(),
-                                     _tileSet.source->name().c_str(), srcs[ii]->name().c_str(), tileId.toString().c_str());
-                                break;
-                            }
-                        } while (id.z > 13 || (id.z > 0 && id.z + 2 >= tileId.z));
-                    }
-                }
-            } else if (!entry.tile && entry.isInProgress()) {
-                auto& task = entry.task;
-                // Update tile distance to map center for load priority.
-                auto tileCenter = MapProjection::tileCenter(tileId);
-                double scaleDiv = exp2(tileId.z - _view.zoom);
-                if (scaleDiv < 1) { scaleDiv = 0.1/scaleDiv; } // prefer parent tiles
-                // cover tile needed now: load before visible tiles
-                task->setPriority(entry.m_cover ? -1 : glm::length2(tileCenter - _view.center) * scaleDiv);
-                task->setProxyState(!entry.isVisible() && !entry.m_cover);
-            }
-            entry.m_proxyCounter = 0;  // reset for next update
-            entry.m_cover = false;
-            entry.m_keep = false;
-            ++curTilesIt;
-        } else {
+        if (!entry.isVisible() && !entry.m_keep && !(entry.m_proxyCounter > 0 && (entry.tile || canLoad))) {
             // Remove entry and move tile (if present) to cache
             if (entry.tile) {
                 m_tileCache->put(_tileSet.source->id(), entry.tile);
             }
             // Remove tile from set - this will call clearTask() and thus cancelLoadingTile() as appropriate
             curTilesIt = tiles.erase(curTilesIt);
+            continue;
         }
+        // kept cover tile is drawn only if needed as proxy
+        if (entry.tile && (entry.isVisible() || entry.m_proxyCounter > 0)) {
+            entry.tile->setProxyDepth(entry.m_proxyCounter > 0 ? std::max(maxVisS - tileId.s, 1) : 0);
+            m_tiles.push_back(entry.tile);
+            if (entry.numMissingRasters != 0) { updateMissingRasters(_tileSet, tileId, entry); }
+        } else if (!entry.tile && entry.isInProgress()) {
+            // Update tile distance to map center for load priority.
+            auto tileCenter = MapProjection::tileCenter(tileId);
+            double scaleDiv = exp2(tileId.z - _view.zoom);
+            if (scaleDiv < 1) { scaleDiv = 0.1/scaleDiv; } // prefer parent tiles
+            // cover tile needed now: load before visible tiles
+            entry.task->setPriority(entry.m_cover ? -1 : glm::length2(tileCenter - _view.center) * scaleDiv);
+            entry.task->setProxyState(!entry.isVisible() && !entry.m_cover);
+        }
+        entry.m_proxyCounter = 0;  // reset for next update
+        entry.m_cover = false;
+        entry.m_keep = false;
+        ++curTilesIt;
+    }
+}
+
+// replace missing or proxy rasters of tile w/ exact raster or ancestor raster (proxy) from texture cache
+void TileManager::updateMissingRasters(TileSet& _tileSet, const TileID& _tileId, TileEntry& _entry) {
+    // to persist numMissingRasters for cached tiles, we'd need to store in Tile itself, so instead we use a
+    //  initial value of -1 to force check for new TileEntry, whether Tile is new or from cache
+    auto& srcs = _tileSet.source->rasterSources();
+    auto& rasters = _entry.tile->rasters();
+    size_t offset = rasters.size() - srcs.size();
+    _entry.numMissingRasters = 0;
+    for (size_t ii = 0; ii < srcs.size(); ++ii) {
+        auto& raster = rasters[ii+offset];
+        TileID want = srcs[ii]->subTaskTileID(*_tileSet.source, _tileId);
+        bool missing = raster.texture == srcs[ii]->emptyTexture();
+        if (!missing && raster.tileID.z >= want.z) { continue; }
+        // keep checking for exact raster while using proxy (e.g. if loaded by another tile set)
+        if (auto exact = srcs[ii]->getTexture(TileID(want.x, want.y, want.z))) {
+            raster.tileID = TileID(want.x, want.y, want.z, _tileId.s);
+            raster.texture = exact;
+            continue;
+        }
+        ++_entry.numMissingRasters;
+        if (!missing) { continue; }
+        TileID id(want.x, want.y, want.z);
+        do {
+            id = id.getParent();
+            auto proxy = srcs[ii]->getTexture(id);
+            if (proxy) {
+                raster.tileID = TileID(id.x, id.y, id.z, _tileId.s);
+                raster.texture = proxy;
+                LOGD("Found proxy %s for missing '%s' raster '%s' %s", id.toString().c_str(),
+                     _tileSet.source->name().c_str(), srcs[ii]->name().c_str(), _tileId.toString().c_str());
+                break;
+            }
+        } while (id.z > 13 || (id.z > 0 && id.z + 2 >= _tileId.z));
     }
 }
 

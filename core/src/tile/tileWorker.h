@@ -48,6 +48,9 @@ private:
 
     void run(Worker* instance);
 
+    // remove canceled tasks and pop highest priority task w/ data done, if any (m_mutex locked)
+    std::shared_ptr<TileTask> takeTask();
+
     bool m_running;
 
     /// Set true by startJobs()

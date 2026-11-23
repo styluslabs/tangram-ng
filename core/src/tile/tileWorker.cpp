@@ -66,35 +66,8 @@ void TileWorker::run(Worker* instance) {
                 continue;
             }
 
-            // Remove all canceled tasks
-            auto removes = std::remove_if(m_queue.begin(), m_queue.end(),
-                                          [](const auto& a) { return a->isCanceled(); });
-
-            m_queue.erase(removes, m_queue.end());
-
-            if (m_queue.empty()) {
-                continue;
-            }
-
-            // Pop highest priority tile from queue
-            auto it = std::min_element(m_queue.begin(), m_queue.end(),
-                [](const auto& a, const auto& b) {
-                    if (a->isDataDone() != b->isDataDone()) {
-                        return a->isDataDone();
-                    }
-                    if (a->isProxy() != b->isProxy()) {
-                        return !a->isProxy();
-                    }
-                    if (a->sourceId() == b->sourceId() &&
-                        a->sourceGeneration() != b->sourceGeneration()) {
-                        return a->sourceGeneration() < b->sourceGeneration();
-                    }
-                    return a->getPriority() < b->getPriority();
-                });
-
-            if (!(*it)->isDataDone()) { continue; }
-            task = std::move(*it);
-            m_queue.erase(it);
+            task = takeTask();
+            if (!task) { continue; }
         }
 
         if (task->isCanceled()) { continue; }
@@ -105,6 +78,31 @@ void TileWorker::run(Worker* instance) {
 
         m_platform.requestRender();
     }
+}
+
+std::shared_ptr<TileTask> TileWorker::takeTask() {
+    // Remove all canceled tasks
+    auto removes = std::remove_if(m_queue.begin(), m_queue.end(), [](const auto& a) { return a->isCanceled(); });
+    m_queue.erase(removes, m_queue.end());
+
+    // Pop highest priority task w/ data loaded
+    auto higherPriority = [](const auto& a, const auto& b) {
+        if (a->isProxy() != b->isProxy()) {
+            return !a->isProxy();
+        }
+        if (a->sourceId() == b->sourceId() && a->sourceGeneration() != b->sourceGeneration()) {
+            return a->sourceGeneration() < b->sourceGeneration();
+        }
+        return a->getPriority() < b->getPriority();
+    };
+    auto best = m_queue.end();
+    for (auto it = m_queue.begin(); it != m_queue.end(); ++it) {
+        if ((*it)->isDataDone() && (best == m_queue.end() || higherPriority(*it, *best))) { best = it; }
+    }
+    if (best == m_queue.end()) { return nullptr; }
+    auto task = std::move(*best);
+    m_queue.erase(best);
+    return task;
 }
 
 void TileWorker::setScene(Scene& _scene) {
