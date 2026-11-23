@@ -499,3 +499,32 @@ TEST_CASE( "Raster: pending raster is canceled when no tile needs it", "[TileMan
     t.update({c});
     REQUIRE(rasterWidth(t.tileManager.findTile(c)) == 2);
 }
+
+TEST_CASE( "Tile is rebuilt when source generation changes", "[TileManager][updateTileSets]" ) {
+    TestTileWorker worker;
+    MockPlatform platform;
+    TestTileManager tileManager(platform, worker);
+
+    auto source = std::make_shared<TestTileSource>();
+    tileManager.setTileSources({ source });
+
+    TileID id(0, 0, 1);
+    tileManager.updateTiles(viewState, {id});
+    worker.processTask();
+    tileManager.updateTiles(viewState, {id});
+    REQUIRE(tileManager.getVisibleTiles().size() == 1);
+    auto gen0 = tileManager.getVisibleTiles()[0]->sourceGeneration();
+
+    // e.g. ClientDataSource data changed: old tile is shown until new one is built
+    source->clearData();
+    tileManager.updateTiles(viewState, {id});
+    REQUIRE(source->tileTaskCount == 2);
+    REQUIRE(tileManager.getVisibleTiles().size() == 1);
+    REQUIRE(tileManager.getVisibleTiles()[0]->sourceGeneration() == gen0);
+
+    worker.processTask();
+    tileManager.updateTiles(viewState, {id});
+    REQUIRE(tileManager.getVisibleTiles().size() == 1);
+    REQUIRE(tileManager.getVisibleTiles()[0]->sourceGeneration() > gen0);
+    REQUIRE(source->tileTaskCount == 2);
+}
