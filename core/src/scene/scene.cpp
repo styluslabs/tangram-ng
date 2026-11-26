@@ -48,18 +48,16 @@ Scene::Scene(Platform& _platform,
     m_tilePrefetchCallback(_prefetchCallback),
     m_sourceContext(_platform, this) {
 
-    m_prana = std::make_shared<ScenePrana>(this);
+    m_prana = std::shared_ptr<ScenePrana>(new ScenePrana(), [this](ScenePrana* _prana) {
+        delete _prana;
+        std::lock_guard<std::mutex> lock(m_pranaMutex);
+        m_pranaDestroyed = true;
+        m_pranaCond.notify_all();  // notify before unlocking since Scene can be destroyed after unlock
+    });
     m_tileWorker = std::make_unique<TileWorker>(_platform, m_options.numTileWorkers);
     m_tileManager = std::make_unique<TileManager>(_platform, *m_tileWorker, m_prana);
     m_markerManager = std::make_unique<MarkerManager>(*this,
         _oldScene && _options.preserveMarkers ? _oldScene->m_markerManager.get() : NULL);
-}
-
-ScenePrana::~ScenePrana() {
-    if (!m_scene) { return; }  // allow null Scene for use w/ alternative lifecycle management
-    std::unique_lock<std::mutex> lock(m_scene->m_pranaMutex);
-    m_scene->m_pranaDestroyed = true;
-    m_scene->m_pranaCond.notify_all();
 }
 
 Scene::~Scene() {

@@ -178,10 +178,8 @@ bool MBTilesDataSource::loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb
                 // ... and we don't want to put stale data in rawTileData or we'd need a flag to skip writing
                 //  back to DB (erroneously updating creation time) should network request fail
                 std::shared_ptr<std::vector<char>> staleData(std::move(tileData));
+                // called w/ Scene locked: from this job or from callback of next source
                 stalecb.func = [_cb, staleData](std::shared_ptr<DataTask> _task2) {
-                    auto prana2 = _task2->prana();  // lock Scene when running callback on thread
-                    if (!prana2) { return; }
-
                     if (!_task2->hasData()) {
                         (*_task2).rawTileData = staleData;
                     }

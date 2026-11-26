@@ -119,13 +119,9 @@ public:
     Platform& getPlatform() const { return m_platform; }
 };
 
-class ScenePrana {
-public:
-    ScenePrana(Scene* _scene) : m_scene(_scene) {}
-    ~ScenePrana();
-
-    Scene* m_scene;
-};
+// locked (via weak_ptr) by callbacks on other threads to prevent Scene destruction while they run; Scene's
+//  instance signals ~Scene() when destroyed; other instances (e.g. for loading w/o Scene) signal nothing
+class ScenePrana {};
 
 // TODO: define in makefile, not here!
 #define TANGRAM_SVG_LOADER 1
@@ -270,7 +266,6 @@ protected:
     YAML::Node m_config;
 
     /// syncronization for TileTasks
-    friend class ScenePrana;
     std::mutex m_pranaMutex;
     std::condition_variable m_pranaCond;
     bool m_pranaDestroyed = false;
