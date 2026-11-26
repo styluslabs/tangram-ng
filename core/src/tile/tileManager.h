@@ -33,7 +33,7 @@ class TileManager {
 
 public:
 
-    TileManager(Platform& platform, TileTaskQueue& _tileWorker, std::weak_ptr<ScenePrana> _prana);
+    TileManager(Platform& platform, TileTaskQueue& _tileWorker);
 
     virtual ~TileManager();
 
@@ -127,8 +127,6 @@ protected:
     int m_coverLevels = 0;
 
     TileTaskQueue& m_workers;
-
-    std::weak_ptr<ScenePrana> m_scenePrana;
 
     bool m_tileSetChanged = false;
 

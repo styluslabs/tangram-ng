@@ -18,6 +18,7 @@ class Tile;
 class TileManager;
 struct RawCache;
 class Texture;
+class ScenePrana;
 
 class TileSource {
 
@@ -70,6 +71,9 @@ public:
         }
         std::unique_ptr<DataSource> next;
         int level = 0;
+        // locked by callbacks on other threads to prevent Scene destruction (and so of this DataSource) while
+        //  they run; no callbacks if not set (TileSource::setScenePrana())
+        std::weak_ptr<ScenePrana> scenePrana;
     };
 
     enum class Format {
@@ -106,7 +110,7 @@ public:
      * the I/O task is complete, the tile data is added to a queue in @_tileManager for
      * further processing before it is renderable.
      * For a task that needs loading, @_cb is called once (possibly on another thread), with no data on failure, unless
-     * the task is canceled or its Scene (DataTask::prana()) is deleted before loading completes.
+     * the task is canceled or its Scene (setScenePrana()) is deleted before loading completes.
      */
     virtual void loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb);
 
@@ -126,6 +130,9 @@ public:
 
     /* DataTask for tile, shared w/ other TileTasks while in use and not canceled (main thread) */
     virtual std::shared_ptr<DataTask> getDataTask(TileID _tile);
+
+    /* Set Scene (or other owner) locked by DataSources while running callbacks on other threads */
+    void setScenePrana(std::weak_ptr<ScenePrana> _prana);
 
     /* DataTask no longer used by any TileTask: forget it for getDataTask() (main thread) */
     void releaseDataTask(const DataTask& _task);

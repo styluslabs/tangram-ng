@@ -96,8 +96,8 @@ TileManager::TileSet::TileSet(std::shared_ptr<TileSource> _source) : source(_sou
 
 TileManager::TileSet::~TileSet() {}  //cancelTasks();
 
-TileManager::TileManager(Platform& platform, TileTaskQueue& _tileWorker, std::weak_ptr<ScenePrana> _prana) :
-    m_workers(_tileWorker), m_scenePrana(_prana) {
+TileManager::TileManager(Platform& platform, TileTaskQueue& _tileWorker) :
+    m_workers(_tileWorker) {
 
     m_tileCache = std::unique_ptr<TileCache>(new TileCache(DEFAULT_CACHE_SIZE));
 
@@ -503,7 +503,6 @@ void TileManager::loadTiles() {
         for (auto& data : task->data()) {
             // data shared w/ other tasks may already be loading or loaded
             if (!data->needsLoading()) { continue; }
-            data->setScenePrana(m_scenePrana);
             data->source()->loadTileData(data, m_dataCallback);
         }
         if (!task->isQueued()) {

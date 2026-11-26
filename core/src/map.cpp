@@ -791,6 +791,7 @@ void Map::Impl::syncClientTileSources(bool _firstUpdate) {
         }
         if (ts.added || _firstUpdate) {
             ts.added = false;
+            ts.tileSource->setScenePrana(scene->prana());  // source may be reused by later Scenes
             tileManager.addClientTileSource(ts.tileSource);
         }
         if (ts.clear) {

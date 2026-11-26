@@ -122,17 +122,16 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<DataTask> task, DataTaskCb 
 
     LOGTO(">>> Url request for %s %s",
           task->source() ? task->source()->name().c_str() : "?", task->tileId().toString().c_str());
-    UrlCallback onRequestFinish = [task, callback, url](UrlResponse&& response) mutable {
-        LOGTO("<<< Url request for %s %s%s", task->source() ? task->source()->name().c_str() : "?",
-              task->tileId().toString().c_str(), task->isCanceled() ? " (canceled)" : "");
-
-        if (task->isCanceled()) { return; }
-
-        auto prana = task->prana();  // lock Scene when running callback on thread
+    UrlCallback onRequestFinish = [task, callback, url, wprana = scenePrana](UrlResponse&& response) mutable {
+        auto prana = wprana.lock();  // lock Scene when running callback on thread
         if (!prana) {
             LOGW("URL callback for deleted Scene '%s'", url.string().c_str());
             return;
         }
+        LOGTO("<<< Url request for %s %s%s", task->source() ? task->source()->name().c_str() : "?",
+              task->tileId().toString().c_str(), task->isCanceled() ? " (canceled)" : "");
+
+        if (task->isCanceled()) { return; }
 
         auto& dlTask = (*task);
         dlTask.urlRequestHandle = 0;

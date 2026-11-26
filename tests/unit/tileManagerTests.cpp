@@ -159,7 +159,7 @@ struct MockRasterData : TileSource::DataSource {
 
 class TestTileManager : public TileManager {
 public:
-    TestTileManager(Platform& platform, TileTaskQueue& _tileWorker) : TileManager(platform, _tileWorker, {}) {}
+    TestTileManager(Platform& platform, TileTaskQueue& _tileWorker) : TileManager(platform, _tileWorker) {}
 
     // update all tile sets w/ given visible tiles
     void updateTiles(const ViewState& _view, std::set<TileID> _visibleTiles) {
@@ -231,13 +231,13 @@ TEST_CASE( "Mock TileWorker Initialization", "[TileManager][Constructor]" ) {
 
     TestTileWorker worker;
     MockPlatform platform;
-    TileManager tileManager(platform, worker, {});
+    TileManager tileManager(platform, worker);
 }
 
 TEST_CASE( "Real TileWorker Initialization", "[TileManager][Constructor]" ) {
     MockPlatform platform;
     TileWorker worker(platform, 1);
-    TileManager tileManager(platform, worker, {});
+    TileManager tileManager(platform, worker);
 }
 
 TEST_CASE( "Load visible Tile", "[TileManager][updateTileSets]" ) {

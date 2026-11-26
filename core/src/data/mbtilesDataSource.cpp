@@ -150,7 +150,7 @@ bool MBTilesDataSource::loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb
               LOGV("%s - canceled tile: %s", m_name.c_str(), _task->tileId().toString().c_str());
               return;
             }
-            auto prana = _task->prana();  // lock Scene when running callback on thread
+            auto prana = scenePrana.lock();  // lock Scene when running callback on thread
             if (!prana) {
                 LOGW("MBTilesDataSource callback for deleted Scene!");
                 return;
@@ -223,7 +223,7 @@ bool MBTilesDataSource::loadNextSource(std::shared_ptr<DataTask> _task, DataTask
 
     // Intercept DataTaskCb to store result from next source.
     DataTaskCb cb{[this, _cb](std::shared_ptr<DataTask> _task) {
-        // it is expected that the DataSource `next` has called _task->prana() to lock the Scene
+        // it is expected that the DataSource `next` has locked scenePrana
         //  if this callback is not run on the main thread
         if (_task->hasData()) {
 
@@ -265,7 +265,7 @@ bool MBTilesDataSource::loadNextSource(std::shared_ptr<DataTask> _task, DataTask
 
                 if (_task->isCanceled()) { return; }
 
-                auto prana = _task->prana();  // lock Scene when running callback on thread
+                auto prana = scenePrana.lock();  // lock Scene when running callback on thread
                 if (!prana) { return; }
 
                 auto& task = (*_task);

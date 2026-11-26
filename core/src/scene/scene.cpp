@@ -55,7 +55,7 @@ Scene::Scene(Platform& _platform,
         m_pranaCond.notify_all();  // notify before unlocking since Scene can be destroyed after unlock
     });
     m_tileWorker = std::make_unique<TileWorker>(_platform, m_options.numTileWorkers);
-    m_tileManager = std::make_unique<TileManager>(_platform, *m_tileWorker, m_prana);
+    m_tileManager = std::make_unique<TileManager>(_platform, *m_tileWorker);
     m_markerManager = std::make_unique<MarkerManager>(*this,
         _oldScene && _options.preserveMarkers ? _oldScene->m_markerManager.get() : NULL);
 }
@@ -190,6 +190,7 @@ bool Scene::load() {
     LOGTO("<<< applyGlobals");
 
     m_tileSources = SceneLoader::applySources(m_config, m_options, m_sourceContext);
+    for (auto& source : m_tileSources) { source->setScenePrana(m_prana); }
     LOGTO("<<< applySources");
 
     SceneLoader::applyCameras(m_config, m_camera);

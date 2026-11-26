@@ -74,6 +74,10 @@ std::shared_ptr<DataTask> TileSource::getDataTask(TileID _tileId) {
     return task;
 }
 
+void TileSource::setScenePrana(std::weak_ptr<ScenePrana> _prana) {
+    for (auto* source = m_sources.get(); source; source = source->next.get()) { source->scenePrana = _prana; }
+}
+
 void TileSource::releaseDataTask(const DataTask& _task) {
     // entry may have been replaced (canceled task) or cleared (clearData())
     auto it = m_dataTasks.find(_task.tileId());

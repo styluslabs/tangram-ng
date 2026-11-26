@@ -16,7 +16,6 @@ class TileBuilder;
 class TileSource;
 class Tile;
 class MapProjection;
-class ScenePrana;
 struct TileData;
 
 
@@ -38,8 +37,6 @@ public:
 
     TileSource* source() { return m_source; }
     TileID tileId() const { return m_tileId; }
-    std::shared_ptr<ScenePrana> prana() { return m_scenePrana.lock(); }
-    void setScenePrana(std::weak_ptr<ScenePrana> _prana) { m_scenePrana = _prana; }
 
     // canceled: no longer needed or loading failed; TileSource::getDataTask() creates a new DataTask
     void cancel() { m_state = State::canceled; }
@@ -69,10 +66,8 @@ protected:
 
     const TileID m_tileId;
 
+    // valid while DataSource holds Scene lock (TileSource::setScenePrana())
     TileSource* m_source;
-
-    // locking this prevents Scene destruction (so m_source is valid)
-    std::weak_ptr<ScenePrana> m_scenePrana;
 
     enum class State { needsLoading, loading, done, canceled };
     std::atomic<State> m_state{State::needsLoading};
