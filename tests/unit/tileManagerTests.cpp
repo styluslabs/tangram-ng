@@ -498,6 +498,10 @@ TEST_CASE( "Raster: pending raster is canceled when no tile needs it", "[TileMan
     t.worker.processAll();
     t.update({c});
     REQUIRE(rasterWidth(t.tileManager.findTile(c)) == 2);
+
+    // a back in view: canceled and released raster is requested again
+    t.update({a, c});
+    REQUIRE(t.rasterData->requests[shared] == 2);
 }
 
 TEST_CASE( "Tile is rebuilt when source generation changes", "[TileManager][updateTileSets]" ) {

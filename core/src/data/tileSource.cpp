@@ -61,7 +61,7 @@ std::shared_ptr<TileTask> TileSource::createTask(TileID _tileId) {
     for (auto& source : m_rasterSources) {
         data.push_back(source->getDataTask(source->subTaskTileID(*this, _tileId)));
     }
-    return std::make_shared<TileTask>(_tileId, this, std::move(data));
+    return std::make_shared<TileTask>(std::move(data));
 }
 
 std::shared_ptr<DataTask> TileSource::getDataTask(TileID _tileId) {
@@ -74,10 +74,12 @@ std::shared_ptr<DataTask> TileSource::getDataTask(TileID _tileId) {
     return task;
 }
 
-void TileSource::sweepDataTasks() {
-    for (auto it = m_dataTasks.begin(); it != m_dataTasks.end();) {
-        if (it->second.expired()) { it = m_dataTasks.erase(it); } else { ++it; }
-    }
+void TileSource::releaseDataTask(const DataTask& _task) {
+    // entry may have been replaced (canceled task) or cleared (clearData())
+    auto it = m_dataTasks.find(_task.tileId());
+    if (it == m_dataTasks.end()) { return; }
+    auto task = it->second.lock();
+    if (!task || task.get() == &_task) { m_dataTasks.erase(it); }
 }
 
 void TileSource::clearData() {

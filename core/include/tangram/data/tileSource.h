@@ -106,7 +106,7 @@ public:
      * the I/O task is complete, the tile data is added to a queue in @_tileManager for
      * further processing before it is renderable.
      * For a task that needs loading, @_cb is called once (possibly on another thread), with no data on failure, unless
-     * the task is canceled or its Scene (TileTask::prana()) is deleted before loading completes.
+     * the task is canceled or its Scene (DataTask::prana()) is deleted before loading completes.
      */
     virtual void loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb _cb);
 
@@ -127,8 +127,8 @@ public:
     /* DataTask for tile, shared w/ other TileTasks while in use and not canceled (main thread) */
     virtual std::shared_ptr<DataTask> getDataTask(TileID _tile);
 
-    /* remove DataTasks no longer in use from getDataTask() map (main thread) */
-    void sweepDataTasks();
+    /* DataTask no longer used by any TileTask: forget it for getDataTask() (main thread) */
+    void releaseDataTask(const DataTask& _task);
 
     /* ID of this TileSource instance */
     int32_t id() const { return m_id; }
@@ -199,6 +199,7 @@ protected:
 
     std::unique_ptr<DataSource> m_sources;
 
+    // DataTasks used by TileTasks, for getDataTask()
     std::map<TileID, std::weak_ptr<DataTask>> m_dataTasks;
 };
 

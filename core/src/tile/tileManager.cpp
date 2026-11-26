@@ -103,9 +103,7 @@ TileManager::TileManager(Platform& platform, TileTaskQueue& _tileWorker, std::we
 
     // Callback to pass task from Download-Thread to Worker-Queue
     m_dataCallback = DataTaskCb{[&](std::shared_ptr<DataTask> task) {
-        // failed data is canceled, so it is requested again by the next TileTask needing it
-        if (!task->hasData()) { task->cancel(); }
-        task->setDone();
+        task->finishedLoading();
         m_workers.notify();
         platform.requestRender();
     }};
@@ -247,11 +245,6 @@ bool TileManager::updateTileSets(const ViewState& _view) {
         if (tileSet.source->isActiveForZoom(_view.zoom) && tileSet.source->isVisible()) {
             updateTileSet(tileSet, _view);
         }
-    }
-
-    for (auto& tileSet : m_tileSets) {
-        tileSet.source->sweepDataTasks();
-        for (auto& raster : tileSet.source->rasterSources()) { raster->sweepDataTasks(); }
     }
 
     loadTiles();

@@ -86,7 +86,7 @@ std::shared_ptr<DataTask> RasterSource::getDataTask(TileID _tileId) {
         task->texture = getTexture(TileID(_tileId.x, _tileId.y, _tileId.z));
         if (task->texture) {
             task->startedLoading();
-            task->setDone();
+            task->finishedLoading();
         }
     }
     return task;
