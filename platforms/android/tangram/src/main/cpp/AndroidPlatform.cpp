@@ -269,10 +269,8 @@ void AndroidPlatform::onUrlComplete(JNIEnv* _jniEnv, jlong _jRequestHandle, jbyt
     }
 
     // If the request was unsuccessful, we will receive a non-null error string.
-    std::string error;
     if (_jError != nullptr) {
-        error = JniHelpers::stringFromJavaString(_jniEnv, _jError);
-        response.error = error.c_str();
+        response.error = JniHelpers::stringFromJavaString(_jniEnv, _jError);
     }
 
     // Handle callbacks on worker thread to not block Java side.

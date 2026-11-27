@@ -96,8 +96,8 @@ ClientDataSource::ClientDataSource(Platform& _platform, const std::string& _name
 
     if (!_url.empty()) {
         UrlCallback onUrlFinished = [this, _url](UrlResponse&& response) {
-            if (response.error) {
-                LOGE("Unable to retrieve data from '%s': %s", _url.c_str(), response.error);
+            if (!response.error.empty()) {
+                LOGE("Unable to retrieve data from '%s': %s", _url.c_str(), response.error.c_str());
             } else {
                 addData(std::string(response.content.begin(), response.content.end()));
                 generateTiles();

@@ -17,13 +17,11 @@ namespace Tangram {
 using UrlRequestHandle = uint64_t;
 
 // Result of a URL request. If the request could not be completed or if the
-// host returned an HTTP status code >= 400, a non-null error string will be
-// present. This error string is only valid in the scope of the UrlCallback
-// that provides the response. The content of the error string may be different
-// for each platform type.
+// host returned an HTTP status code >= 400, error will be non-empty. The content
+// of the error string may be different for each platform type.
 struct UrlResponse {
     std::vector<char> content;
-    const char* error = nullptr;
+    std::string error;
 };
 
 // Function type for receiving data from a URL request.

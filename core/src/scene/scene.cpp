@@ -345,9 +345,9 @@ bool Scene::load() {
                 canBuildTiles = false;
                 return false;
             }
-            if (task.response.error) {
+            if (!task.response.error.empty()) {
                 LOGE("Error retrieving font '%s' at %s: ",
-                     task.ft.uri.c_str(), task.response.error);
+                     task.ft.uri.c_str(), task.response.error.c_str());
                 return true;
             }
             auto&& data = task.response.content;
@@ -562,8 +562,8 @@ void Scene::runTextureTasks() {
             auto sprana = wprana.lock();  // protect against running callback after scene destruction
             if(!sprana || m_state == State::canceled) { return; }
             LOG("Received texture %s", task.url.string().c_str());
-            if (response.error) {
-                LOGE("Error retrieving URL '%s': %s", task.url.string().c_str(), response.error);
+            if (!response.error.empty()) {
+                LOGE("Error retrieving URL '%s': %s", task.url.string().c_str(), response.error.c_str());
             } else {
                 /// Decode texture on download thread.
                 auto& texture = task.texture;

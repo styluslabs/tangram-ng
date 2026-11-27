@@ -362,7 +362,7 @@ void UrlClient::curlLoop() {
                     LOGD("Succeeded for url (%.0f ms): %s", [=](){
                           double t = 0; curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &t); return t*1000;
                         }(), url);
-                    response.error = nullptr;
+                    response.error.clear();
 
                 } else if (task.canceled) {
                     LOGD("Aborted request for url: %s", url);
@@ -372,6 +372,7 @@ void UrlClient::curlLoop() {
                     // LOGD, with the assumption LOGW is used in NetworkDataSource
                     LOGD("Failed with error %s for url: %s", task.curlErrorString, url);
                     response.error = task.curlErrorString;
+                    if (response.error.empty()) { response.error = curl_easy_strerror(resultCode); }
                 }
 
                 // Unset task state, clear content

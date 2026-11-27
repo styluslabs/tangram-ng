@@ -55,9 +55,9 @@ YAML::Node Importer::loadSceneData(Platform& _platform, const Url& _sceneUrl, co
         auto cb = [&, nextUrlToImport](UrlResponse&& response) {
             if (m_canceled) { return; }
             std::unique_lock<std::mutex> _lock(m_sceneMutex);
-            if (response.error) {
+            if (!response.error.empty()) {
                 LOGE("Unable to retrieve '%s': %s", nextUrlToImport.string().c_str(),
-                     response.error);
+                     response.error.c_str());
             } else {
                 addSceneData(nextUrlToImport, std::move(response.content));
             }

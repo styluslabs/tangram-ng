@@ -136,8 +136,8 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<DataTask> task, DataTaskCb 
         auto& dlTask = (*task);
         dlTask.urlRequestHandle = 0;
 
-        if (response.error) {
-            LOGW("Error '%s' for URL %s", response.error, url.string().c_str());
+        if (!response.error.empty()) {
+            LOGW("Error '%s' for URL %s", response.error.c_str(), url.string().c_str());
         } else if (!response.content.empty()) {
             dlTask.rawTileData = std::make_shared<std::vector<char>>(std::move(response.content));
         }
