@@ -61,6 +61,9 @@ public:
     int rawSource = 0;
     int offlineId = 0;
     int users = 0;  // number of TileTasks using this (main thread only)
+    // TileManager::loadTiles() call that started loading (0 if not loaded by TileManager, e.g. offline download):
+    //  network request priority (HttpOptions::priority), so newest are sent first
+    uint64_t loadBatch = 0;
 
 protected:
 

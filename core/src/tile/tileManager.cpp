@@ -239,11 +239,13 @@ bool TileManager::updateTileSets(const ViewState& _view) {
     m_tiles.clear();
     m_tilesInProgress = 0;
     m_tileSetChanged = false;
+    m_numWantedTiles = m_numWantedReady = 0;
 
     for (auto& tileSet : m_tileSets) {
         // check if tile set is active for zoom (zoom might be below min_zoom)
         if (tileSet.source->isActiveForZoom(_view.zoom) && tileSet.source->isVisible()) {
             updateTileSet(tileSet, _view);
+            m_numWantedTiles += tileSet.visibleTiles.size();
         }
     }
 
@@ -424,6 +426,8 @@ void TileManager::updateEntries(TileSet& _tileSet, const ViewState& _view) {
             curTilesIt = tiles.erase(curTilesIt);
             continue;
         }
+        // wanted tile drawn, or nothing to draw (failed or empty, e.g. client source w/o data here)
+        if (entry.isVisible() && (entry.tile || entry.isCanceled())) { ++m_numWantedReady; }
         // kept cover tile is drawn only if needed as proxy
         if (entry.tile && (entry.isVisible() || entry.m_proxyCounter > 0)) {
             entry.tile->setProxyDepth(entry.m_proxyCounter > 0 ? std::max(maxVisS - tileId.s, 1) : 0);
@@ -496,6 +500,7 @@ void TileManager::enqueueTask(TileSet& _tileSet, const TileID& _tileID,
 
 void TileManager::loadTiles() {
 
+    if (!m_loadTasks.empty()) { ++m_loadBatch; }
     for (auto& loadTask : m_loadTasks) {
         TileSet* tileSet = loadTask.tileSet;
         auto& task = tileSet->tiles.find(loadTask.tileID)->second.task;
@@ -503,6 +508,7 @@ void TileManager::loadTiles() {
         for (auto& data : task->data()) {
             // data shared w/ other tasks may already be loading or loaded
             if (!data->needsLoading()) { continue; }
+            data->loadBatch = m_loadBatch;
             data->source()->loadTileData(data, m_dataCallback);
         }
         if (!task->isQueued()) {

@@ -3,6 +3,8 @@
 #include "util/url.h"
 
 #include <atomic>
+#include <cstdint>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -31,6 +33,9 @@ struct HttpOptions {
     HttpOptions(const char* hdrs = "", const char* post = "") : headers(hdrs), payload(post) {}
     std::string headers;  // put all headers in single string separated by newlines for now
     std::string payload;  // implies POST if not empty
+    // requests queued by Platform (maxUrlRequestsInFlight) are sent in order of decreasing priority, FIFO for equal
+    //  priority; tile data: TileManager load batch (NetworkDataSource), so newest tiles first; other requests: first
+    int64_t priority = INT64_MAX;
 
     void addHeader(const std::string& hdr, const std::string& val) {
         assert(hdr.size() && hdr.back() != ':' && hdr.back() != ' ' && val.size());
@@ -117,6 +122,15 @@ public:
     virtual std::vector<FontSourceHandle> systemFontFallbacksHandle() const;
 
     size_t activeUrlRequests() const { return m_urlCallbacks.size(); }
+
+    // Max network requests passed to the platform implementation at once (0: no limit, i.e. no queue); others are
+    //  queued and sent in order of HttpOptions::priority (newest tiles first); a canceled request frees its slot at
+    //  once. Set before requests are made (e.g. from app config).
+    uint32_t maxUrlRequestsInFlight = 0;
+    // for debug info (FrameInfo): requests sent and not finished or canceled, queued, and canceled after being sent
+    size_t urlRequestsInFlight() const { return m_urlInFlight; }
+    size_t urlRequestsQueued() const { return m_urlQueued; }
+    uint64_t urlRequestsCanceledInFlight() const { return m_urlCanceledInFlight; }
     // called when tiles are written to cache (e.g. so app can manage cache size)
     void notifyStorage(int64_t bytes) const { if(onNotifyStorage) onNotifyStorage(bytes); }
 
@@ -155,8 +169,25 @@ protected:
         UrlCallback callback;
         UrlRequestId id;
         bool cancelable;
+        bool queued = false;  // waiting in m_urlQueue
+        bool counted = false;  // counted in m_urlInFlight (maxUrlRequestsInFlight > 0)
     };
     std::unordered_map<UrlRequestHandle, UrlRequestEntry> m_urlCallbacks;
+
+    // request queue (maxUrlRequestsInFlight > 0); guarded by m_callbackMutex
+    struct QueuedUrlRequest {
+        UrlRequestHandle handle;
+        Url url;
+        HttpOptions options;
+    };
+    std::deque<QueuedUrlRequest> m_urlQueue;
+    std::atomic<size_t> m_urlInFlight{0}, m_urlQueued{0};
+    std::atomic_uint_fast64_t m_urlCanceledInFlight{0};
+    // start request w/ platform implementation (m_callbackMutex not locked)
+    void startUrlRequestNow(const Url& _url, const HttpOptions& _options, UrlRequestHandle _handle);
+    // release slot of counted request and take queued requests to start (m_callbackMutex locked)
+    void releaseUrlSlot(std::vector<QueuedUrlRequest>& _toStart);
+    void startQueued(std::vector<QueuedUrlRequest>& _toStart);
     std::atomic_uint_fast64_t m_urlRequestCount = {0};
     mutable std::atomic_bool m_renderRequested{false};
 };

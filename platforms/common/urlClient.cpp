@@ -216,11 +216,39 @@ void UrlClient::cancelRequest(RequestId _id) {
     {
         std::lock_guard<std::mutex> lock(m_requestMutex);
         auto it = std::find_if(m_tasks.begin(), m_tasks.end(),
-                               [&](auto& t) { return t.request.id == _id; });
+                               [&](auto& t) { return t.active && t.request.id == _id; });
+        if (it == std::end(m_tasks)) { return; }
+        it->canceled = true;
+    }
+    curlWakeUp();  // abort canceled active request now (abortCanceledTasks())
+}
 
-        if (it != std::end(m_tasks)) {
-            it->canceled = true;
+void UrlClient::abortCanceledTasks() {
+    // otherwise curl only aborts a canceled request when data arrives (curlWriteCallback()) or it times out, so it
+    //  holds a slot (maxActiveTasks) and its connection until then
+    std::vector<UrlCallback> callbacks;
+    {
+        std::lock_guard<std::mutex> lock(m_requestMutex);
+        for (auto it = m_tasks.begin(); it != m_tasks.end();) {
+            auto& task = *it;
+            if (!task.active || !task.canceled) { ++it; continue; }
+            curl_multi_remove_handle(m_curlHandle, task.handle);
+            callbacks.push_back(std::move(task.request.callback));
+            task.clear();
+            m_activeTasks--;
+            // move inactive task to front for reuse (startPendingRequests())
+            auto next = std::next(it);
+            m_tasks.splice(m_tasks.begin(), m_tasks, it);
+            it = next;
         }
+    }
+    for (auto& callback : callbacks) {
+        if (!callback) { continue; }
+        m_dispatcher.enqueue([callback = std::move(callback)]() mutable {
+            UrlResponse response;
+            response.error = Platform::cancel_message;
+            callback(std::move(response));
+        });
     }
 }
 
@@ -311,6 +339,8 @@ void UrlClient::curlLoop() {
             LOGE("curl_multi_poll() failed, code %d.", mc);
             continue;
         }
+
+        abortCanceledTasks();
 
         // Create tasks from request queue
         startPendingRequests();

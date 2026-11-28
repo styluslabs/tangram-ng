@@ -49,6 +49,7 @@ private:
     void curlWakeUp();
 
     void startPendingRequests();
+    void abortCanceledTasks();
 
     Options m_options;
 

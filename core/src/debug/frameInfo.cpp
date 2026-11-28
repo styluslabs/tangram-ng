@@ -10,7 +10,11 @@
 #include "labels/labelManager.h"
 #include "tile/tileCache.h"
 #include "data/rasterSource.h"
+#include "platform.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <deque>
 #include <ctime>
 #if defined(DEBUG) && defined(TANGRAM_LINUX)
@@ -63,6 +67,48 @@ struct ProfInfo {
 };
 
 static std::map<std::string, ProfInfo> profInfos;
+
+// Tile loading: fraction of tiles wanted for the current view not yet drawn (i.e. blank or covered by a proxy),
+//  time-weighted average over ~60 s (TileManager::numWantedTiles()), and settle time: from the last update that
+//  dispatched tile loads (TileManager::loadBatch(); camera movements needing no new tiles don't restart it) until
+//  no wanted tile is missing, recorded only if one was (median and 90th percentile of last 20); for comparing
+//  request strategies (Platform::maxUrlRequestsInFlight)
+struct LoadInfo {
+    double prevT = 0, avgPending = 0, lastPending = 0;
+    uint64_t loadBatch = 0;
+    double settleStart = -1;  // last frame tile loads were dispatched, until view complete (else -1)
+    bool sawPending = false;  // tiles were missing since settleStart (else nothing to settle)
+    std::deque<float> settleTimes;
+
+    std::string update(size_t _wanted, size_t _ready, uint64_t _loadBatch) {
+        double t = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        double pending = _wanted > 0 ? std::max(0.0, 1.0 - double(_ready)/_wanted) : 0;
+        if (prevT > 0) {  // previous value held since last frame
+            avgPending += (lastPending - avgPending)*(1 - std::exp(-(t - prevT)/60));
+        }
+        prevT = t;
+        lastPending = pending;
+        bool loads = _loadBatch != loadBatch;
+        loadBatch = _loadBatch;
+        if (loads) {  // restart while new tiles are being dispatched
+            settleStart = t;
+            sawPending = pending > 0;
+        } else if (settleStart >= 0) {
+            sawPending = sawPending || pending > 0;
+            if (pending == 0) {
+                if (sawPending) { settleTimes.push_back(float(t - settleStart)); }
+                if (settleTimes.size() > 20) { settleTimes.pop_front(); }
+                settleStart = -1;
+            }
+        }
+        std::vector<float> st(settleTimes.begin(), settleTimes.end());
+        std::sort(st.begin(), st.end());
+        auto pct = [&](float p){ return st.empty() ? 0.f : st[std::min(st.size() - 1, size_t(p*st.size()))]; };
+        return fstring("tiles pending:%.0f%% (60s avg:%.1f%%); settle p50:%.2fs p90:%.2fs (n:%d)",
+            pending*100, avgPending*100, pct(0.5f), pct(0.9f), int(st.size()));
+    }
+};
+static LoadInfo loadInfo;
 
 void FrameInfo::begin(const std::string& tag) {
     if (!getDebugFlag(DebugFlags::tangram_infos)) { return; }
@@ -171,6 +217,13 @@ void FrameInfo::draw(RenderState& rs, const View& _view, Map& _map) {
         debuginfos.push_back(fstring("zoom:%.3f; base:%.3f (d:%.0fm, h:%.0fm); pitch:%.2fdeg",
             _view.getZoom(), _view.getBaseZoom(), _view.getPosition().z, _view.getEye().z, _view.getPitch()*180/M_PI));
         debuginfos.push_back(fstring("tiles:%d (proxy:%d);", tiles.size(), nproxy) + countsStr);
+        int wantedReady = 0;
+        int wanted = tileManager.numWantedTiles(&wantedReady);
+        debuginfos.push_back(loadInfo.update(wanted, wantedReady, tileManager.loadBatch()));
+        auto& platform = _map.getPlatform();
+        debuginfos.push_back(fstring("requests in flight:%d (max:%d) queued:%d canceled after sent:%llu",
+            int(platform.urlRequestsInFlight()), int(platform.maxUrlRequestsInFlight),
+            int(platform.urlRequestsQueued()), (unsigned long long)platform.urlRequestsCanceledInFlight()));
         debuginfos.push_back(fstring("selectable features:%d; markers:%d", features, scene.markerManager()->markers().size()));
         debuginfos.push_back(fstring("tile size:%dKB", memused / 1024));
         debuginfos.push_back(fstring("tile cache:%d (%dKB) (max:%dKB)", tileCache.getNumEntries(),

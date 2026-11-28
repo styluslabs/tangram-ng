@@ -2,6 +2,7 @@
 #include "log.h"
 #include "debug/textDisplay.h"
 
+#include <algorithm>
 #include <fstream>
 #include <string>
 #include <cassert>
@@ -89,6 +90,9 @@ void Platform::shutdown() {
             }
         }
         m_urlCallbacks.clear();
+        m_urlQueue.clear();
+        m_urlQueued = 0;
+        m_urlInFlight = 0;
     }
 }
 
@@ -114,22 +118,61 @@ UrlRequestHandle Platform::startUrlRequest(Url _url, const HttpOptions& _options
     // Need to do this in advance in case startUrlRequest calls back synchronously.
     {
         std::lock_guard<std::mutex> lock(m_callbackMutex);
-        m_urlCallbacks.emplace(handle, UrlRequestEntry{std::move(_callback), 0, false});
+        UrlRequestEntry entry{std::move(_callback), 0, false};
+        // network requests are queued if maxUrlRequestsInFlight are already sent
+        if (maxUrlRequestsInFlight > 0 && _url.hasHttpScheme()) {
+            if (m_urlInFlight >= maxUrlRequestsInFlight) {
+                entry.queued = true;
+                m_urlQueue.push_back({handle, _url, _options});
+                m_urlQueued = m_urlQueue.size();
+            } else {
+                entry.counted = true;
+                ++m_urlInFlight;
+            }
+        }
+        bool queued = entry.queued;
+        m_urlCallbacks.emplace(handle, std::move(entry));
+        if (queued) { return handle; }
     }
 
+    startUrlRequestNow(_url, _options, handle);
+    return handle;
+}
+
+void Platform::startUrlRequestNow(const Url& _url, const HttpOptions& _options, UrlRequestHandle _handle) {
     // Start Platform specific url request; the request can complete (and onUrlResponse() erase the entry) on
     //  another thread before this returns, so don't hold a pointer to the entry across the call
     UrlRequestId id = 0;
-    if (startUrlRequestImpl(_url, _options, handle, id)) {
+    if (startUrlRequestImpl(_url, _options, _handle, id)) {
         std::lock_guard<std::mutex> lock(m_callbackMutex);
-        auto it = m_urlCallbacks.find(handle);
+        auto it = m_urlCallbacks.find(_handle);
         if (it != m_urlCallbacks.end()) {
             it->second.id = id;
             it->second.cancelable = true;
         }
     }
+}
 
-    return handle;
+void Platform::releaseUrlSlot(std::vector<QueuedUrlRequest>& _toStart) {
+    if (m_urlInFlight > 0) { --m_urlInFlight; }
+    while (!m_urlQueue.empty() && (maxUrlRequestsInFlight == 0 || m_urlInFlight < maxUrlRequestsInFlight)) {
+        // highest priority, first queued among equal (max_element returns first of equal elements)
+        auto next = std::max_element(m_urlQueue.begin(), m_urlQueue.end(), [](auto& a, auto& b){
+            return a.options.priority < b.options.priority; });
+        auto it = m_urlCallbacks.find(next->handle);
+        if (it != m_urlCallbacks.end()) {
+            it->second.queued = false;
+            it->second.counted = true;
+            ++m_urlInFlight;
+            _toStart.push_back(std::move(*next));
+        }
+        m_urlQueue.erase(next);
+    }
+    m_urlQueued = m_urlQueue.size();
+}
+
+void Platform::startQueued(std::vector<QueuedUrlRequest>& _toStart) {
+    for (auto& req : _toStart) { startUrlRequestNow(req.url, req.options, req.handle); }
 }
 
 void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
@@ -141,6 +184,9 @@ void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
         {
             std::lock_guard<std::mutex> lock(m_callbackMutex);
             m_urlCallbacks.clear();
+            m_urlQueue.clear();
+            m_urlQueued = 0;
+            m_urlInFlight = 0;
         }
         return;
     }
@@ -148,6 +194,7 @@ void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
     UrlRequestId id = 0;
     UrlCallback callback;
     bool cancelable = false;
+    std::vector<QueuedUrlRequest> toStart;
 
     {
         std::lock_guard<std::mutex> lock(m_callbackMutex);
@@ -155,8 +202,18 @@ void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
         if (it != m_urlCallbacks.end()) {
             id = it->second.id;
             cancelable = it->second.cancelable;
-            //if (!cancelable) {
             callback = std::move(it->second.callback);
+            if (it->second.queued) {
+                // never sent: just remove from queue
+                auto qit = std::find_if(m_urlQueue.begin(), m_urlQueue.end(),
+                                        [&](auto& r) { return r.handle == _request; });
+                if (qit != m_urlQueue.end()) { m_urlQueue.erase(qit); }
+                m_urlQueued = m_urlQueue.size();
+            } else if (it->second.counted) {
+                // slot is free at once, even if impl only finishes the request later
+                ++m_urlCanceledInFlight;
+                releaseUrlSlot(toStart);
+            }
             m_urlCallbacks.erase(it);
         }
     }
@@ -164,6 +221,7 @@ void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
     if (cancelable) {
         cancelUrlRequestImpl(id);
     }
+    startQueued(toStart);
     // We now always remove and run callback immediately
     if (callback) {
         UrlResponse response;
@@ -180,14 +238,17 @@ void Platform::onUrlResponse(const UrlRequestHandle _request, UrlResponse&& _res
     bytesDownloaded += _response.content.size();
     // Find the callback associated with the request.
     UrlCallback callback;
+    std::vector<QueuedUrlRequest> toStart;
     {
         std::lock_guard<std::mutex> lock(m_callbackMutex);
         auto it = m_urlCallbacks.find(_request);
         if (it != m_urlCallbacks.end()) {
             callback = std::move(it->second.callback);
+            if (it->second.counted) { releaseUrlSlot(toStart); }
             m_urlCallbacks.erase(it);
         }
     }
+    startQueued(toStart);
     if (callback) { callback(std::move(_response)); }
 }
 

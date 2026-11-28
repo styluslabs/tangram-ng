@@ -145,8 +145,11 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<DataTask> task, DataTaskCb 
     };
 
     auto& dlTask = (*task);
-    dlTask.urlRequestHandle = m_context.getPlatform().startUrlRequest(url, m_options.httpOptions,
-                                                                      std::move(onRequestFinish));
+    // newest tiles first (if Platform queues requests): tiles requested earlier are more likely to be no longer
+    //  needed (e.g. panning); tiles not loaded by TileManager (e.g. offline map download) last
+    HttpOptions httpOptions = m_options.httpOptions;
+    httpOptions.priority = int64_t(task->loadBatch);
+    dlTask.urlRequestHandle = m_context.getPlatform().startUrlRequest(url, httpOptions, std::move(onRequestFinish));
     return true;
 }
 

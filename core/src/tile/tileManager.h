@@ -52,6 +52,14 @@ public:
 
     int numLoadingTiles() const { return m_tilesInProgress; }
     int numTotalTiles() const;
+    /* Tiles wanted for current view (visible tiles of active tile sets) and how many of them are done, i.e. drawn
+     * (not missing or covered by a proxy) or failed / empty (debug info) */
+    /* Number of updates that dispatched tiles for loading (from cache or network) */
+    uint64_t loadBatch() const { return m_loadBatch; }
+    int numWantedTiles(int* _ready = nullptr) const {
+        if (_ready) { *_ready = m_numWantedReady; }
+        return m_numWantedTiles;
+    }
 
     /* True if any dispatched tile or raster task is still being fetched or built off the main thread.
      * Main thread only; used by the benchmark replay to wait for loading without running frames. */
@@ -116,6 +124,7 @@ protected:
     void updateProxyTiles(TileSet& _tileSet, const TileID& _tileID, TileEntry& _tile);
 
     int32_t m_tilesInProgress = 0;
+    int m_numWantedTiles = 0, m_numWantedReady = 0;
 
     std::vector<TileSet> m_tileSets;
 
@@ -138,6 +147,7 @@ protected:
     /* Temporary list of tiles that need to be loaded */
     struct TileLoadTask { double dist; TileSet* tileSet; TileID tileID; };
     std::vector<TileLoadTask> m_loadTasks;
+    uint64_t m_loadBatch = 0;  // number of loadTiles() calls w/ tiles to load (request priority)
 
 };
 
