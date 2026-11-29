@@ -307,10 +307,11 @@ struct Writer {
     int extraLines = 0;  // add (extraLines - level) lines between map/hash blocks
     //std::set<std::string> alwaysFlow; // always use flow style for specified key names
 
-    std::string spacing(int level);
-    std::string convertArray(const Node& obj, int level);
-    std::string convertHash(const Node& obj, int level);
+    int spacing(int level);
+    void convertArray(std::string& out, const Node& obj, int level);
+    void convertHash(std::string& out, const Node& obj, int level);
 
+    void convert(std::string& out, const Node& obj, int level);
     std::string convert(const Node& obj, int level = 0);
 };
 

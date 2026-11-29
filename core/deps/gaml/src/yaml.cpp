@@ -110,7 +110,8 @@ static std::string double2string(double f, unsigned int prec = 16) {
     return std::string(builder.Finalize());
 #else
     char buff[64];
-    snprintf(buff, 64, "%g", f);
+    snprintf(buff, 64, "%.15g", f);
+    if (strtod(buff, nullptr) != f) { snprintf(buff, 64, "%.17g", f); }
     return std::string(buff);
 #endif
 }
@@ -786,156 +787,179 @@ ParseResult parseTo(const char *s, size_t len, Node *valueout, int flags) {
 
 static constexpr int YAML_KEY_STRING_LEVEL = 0x7FFFF;
 
-static std::string escapeSingleQuoted(const std::string& str) {
-    std::string res = "'";
-    for (const char* s = str.data(); *s; ++s) {
-        res.push_back(*s);
-        if (*s == '\'') { res.push_back('\''); }
+static void escapeSingleQuoted(std::string& out, const std::string& str) {
+    out.push_back('\'');
+    for (char c : str) {
+        out.push_back(c);
+        if (c == '\'') { out.push_back('\''); }
     }
-    return res.append("'");
+    out.push_back('\'');
 }
 
-static std::string escapeDoubleQuoted(const std::string& str) {
-    std::string res = "\"";
-    for (const char* s = str.data(); *s; ++s) {
-        const char* esc = escapedChar(*s);
-        if (esc) { res.append(esc); } else { res.push_back(*s); }
+static void escapeDoubleQuoted(std::string& out, const std::string& str) {
+    out.push_back('"');
+    for (char c : str) {
+        const char* esc = escapedChar(c);
+        char buf[8];
+        if (!esc && (unsigned char)c < 0x20) { snprintf(buf, 8, "\\u%04x", c); esc = buf; }
+        if (esc) { out.append(esc); } else { out.push_back(c); }
     }
-    return res.append("\"");
+    out.push_back('"');
 }
 
-static std::string escapeQuoted(const std::string& s, char quote) {
-    return quote == '"' ? escapeDoubleQuoted(s) : escapeSingleQuoted(s);
+static void escapeQuoted(std::string& out, const std::string& s, char quote) {
+    quote == '"' ? escapeDoubleQuoted(out, s) : escapeSingleQuoted(out, s);
 }
 
-static std::string blockString(const std::string& str, const std::string& indent) {
-    std::string res = "|\n" + indent;
-    for (const char* s = str.data(); *s; ++s) {
-        res.push_back(*s);
-        if (*s == '\n' && s[1]) {
-            res.append(indent);
-        }
+// final '\n' (if any) is left for the separator
+static void blockString(std::string& out, const std::string& str, int indent) {
+    size_t n = str.size();
+    bool nl = str.back() == '\n';
+    out.append(nl ? "|\n" : "|-\n");
+    for (size_t ii = 0; ii < n - nl; ++ii) {
+        if ((ii == 0 || str[ii-1] == '\n') && str[ii] != '\n') { out.append(indent, ' '); }
+        out.push_back(str[ii]);
     }
-    return res;
 }
 
-static std::string strJoin(const std::vector<std::string>& strs, const std::string& sep) {
-    if (strs.empty()) { return ""; }
-    size_t n = sep.size()*(strs.size()-1);
-    for (auto& s : strs) { n += s.size(); }
-    std::string res;
-    res.reserve(n);
-    for (size_t ii = 0; ii < strs.size(); ++ii) {
-        if (ii > 0) { res.append(sep); }
-        res.append(strs[ii]);
-    }
-    return res;
+// number, bool, or null that unquoted string would be read as, else undefined
+static Node typedScalar(const Node& node) {
+    bool ok = false;
+    double val = node.as<double>(0, &ok);
+    if (ok) { return Node(val); }
+    bool b = node.as<bool>(false, &ok);
+    if (ok) { return Node(b); }
+    return Node(node.IsNull() ? Tag::JSON_NULL : Tag::UNDEFINED);
 }
 
-static bool skipValue(const Node& val) {
-    return !val || !!(val.getFlags() & Tag::NO_WRITE);
+static bool skipValue(const Node& val, bool flow) {
+    return !val || bool(val.getFlags() & Tag::NO_WRITE) || (flow && val.getTag() == Tag::YAML_COMMENT);
 }
 
-std::string Writer::spacing(int level) {
-    return indent > 0 && level > 0 && level < flowLevel ? std::string(indent*level, ' ') : "";
+int Writer::spacing(int level) {
+    return indent > 0 && level > 0 && level < flowLevel ? indent*level : 0;
 }
 
-std::string Writer::convertArray(const Node& obj, int level) {
-    std::vector<std::string> res;
-    if (indent < 2 || level >= flowLevel || (obj.getFlags() & Tag::YAML_FLOW) == Tag::YAML_FLOW) {
-        for (auto item : obj.items()) {
-            if (skipValue(item->value)) { continue; }
-            res.push_back(convert(item->value, flowLevel));
-        }
-        return res.empty() ? "[]" : "[" + strJoin(res, ", ") + "]";
-    }
+void Writer::convertArray(std::string& out, const Node& obj, int level) {
+    size_t start = out.size();
+    bool flow = indent < 2 || level >= flowLevel || (obj.getFlags() & Tag::YAML_FLOW) == Tag::YAML_FLOW;
+    const char* lead = flow ? "[" : level > 0 ? "\n" : "";
     for (auto item : obj.items()) {
-        if (skipValue(item->value)) { continue; }
-        std::string str = convert(item->value, level+1);
-        const char* s = str.c_str();
-        while (isspace(*s)) { ++s; }
-        res.push_back(spacing(level) + "-" + std::string(indent-1, ' ') + s);
+        if (skipValue(item->value, flow)) { continue; }
+        out += out.size() > start ? (flow ? ", " : "\n") : lead;
+        if (flow) {
+            convert(out, item->value, flowLevel);
+            continue;
+        }
+        out.append(spacing(level), ' ');
+        if (item->value.getTag() != Tag::YAML_COMMENT) { out.append("-").append(indent-1, ' '); }
+        size_t pos = out.size(), end = pos;
+        convert(out, item->value, level+1);
+        while (end < out.size() && isspace((unsigned char)out[end])) { ++end; }
+        out.erase(pos, end - pos);
     }
-    if(res.empty()) { return "[]"; }
-    std::string block = strJoin(res, "\n");
-    return level > 0 ? ("\n" + block) : (block + "\n");
+    if (out.size() == start) { out += "[]"; }
+    else if (flow) { out += "]"; }
+    else if (level == 0) { out += "\n"; }
 }
 
-std::string Writer::convertHash(const Node& obj, int level) {
-    std::vector<std::string> res;
+void Writer::convertHash(std::string& out, const Node& obj, int level) {
+    size_t start = out.size();
     if ((obj.getFlags() & Tag::YAML_FLOW) == Tag::YAML_FLOW) { level = flowLevel; }
+    bool flow = !indent || level >= flowLevel;
+    std::string sep = flow ? ", " : std::string(std::max(1, 1+extraLines - level), '\n');
+    const char* lead = flow ? "{ " : level > 0 ? "\n" : "";
     for (auto item : obj.items()) {
         Node& val = item->value;
+        if (skipValue(val, flow)) { continue; }
+        out += out.size() > start ? sep.c_str() : lead;
+        out.append(spacing(level), ' ');
         if (val.getTag() == Tag::YAML_COMMENT) {
-            res.push_back(convert(val, level+1));
-        } else {
-            if (skipValue(item->value)) { continue; }
-            std::string key = convert(item->key, YAML_KEY_STRING_LEVEL);
-            std::string valstr = convert(val, level+1);
-            const char* sep = isspace(*valstr.c_str()) ? ":" : ": ";
-            res.push_back(spacing(level) + key + sep + valstr);
+            convert(out, val, level+1);
+            continue;
         }
+        convert(out, item->key, YAML_KEY_STRING_LEVEL);
+        out += ": ";
+        size_t pos = out.size();
+        convert(out, val, level+1);
+        if (pos < out.size() && isspace((unsigned char)out[pos])) { out.erase(pos-1, 1); }
     }
-    if (res.empty())
-        return "{}";
-    if (!indent || level >= flowLevel)
-        return "{ " + strJoin(res, ", ") + " }";
-    std::string block = strJoin(res, std::string(std::max(1, 1+extraLines - level), '\n'));
-    return level > 0 ? ("\n" + block) : (block + "\n");
+    if (out.size() == start) { out += "{}"; }
+    else if (flow) { out += " }"; }
+    else if (level == 0) { out += "\n"; }
 }
 
 std::string Writer::convert(const Node& obj, int level) {
+    std::string out;
+    convert(out, obj, level);
+    return out;
+}
+
+void Writer::convert(std::string& out, const Node& obj, int level) {
     switch (obj.getTag()) {
     case Tag::ARRAY:
-        return convertArray(obj, level);
+        return convertArray(out, obj, level);
     case Tag::OBJECT:
-        return convertHash(obj, level);
+        return convertHash(out, obj, level);
     case Tag::STRING:
-        if (!indent) { return escapeDoubleQuoted(obj.getString()); }  // JSON
+        if (!indent) {  // JSON; parsed unquoted number, bool, null are written as such, except keys
+            bool parsed = bool(obj.getFlags() & Tag::PARSED);
+            Node typed = parsed && level != YAML_KEY_STRING_LEVEL ? typedScalar(obj) : Node();
+            return typed ? convert(out, typed, level) : escapeDoubleQuoted(out, obj.getString());
+        }
         switch(obj.getFlags() & Tag::YAML_STRINGMASK) {
         case Tag::YAML_SINGLEQUOTED:
-            return escapeSingleQuoted(obj.getString());
+            return escapeSingleQuoted(out, obj.getString());
         case Tag::YAML_UNQUOTED: {
             const std::string& str = obj.getString();
-            const char* special = level < flowLevel ? "#\r\n" : ",:]}#\r\n";
-            if (str.empty() || isspace(str[0]) || str[0] == '"' ||
-                    str[0] == '\'' || str.find_first_of(special) != std::string::npos) {
-                return escapeQuoted(str, quote);
+            const char* special = level < flowLevel ? "#\r\n" : ",:[]{}#\r\n";  // keys use flow set
+            // indicator char at start; for values, -?: only if followed by space (strchr matches '\0')
+            bool indicator = strchr("!&*-:?{}[],#|>@`\"'%", str[0]) && (level == YAML_KEY_STRING_LEVEL
+                    || !strchr("-?:", str[0]) || strchr(" \t", str[1]));
+            if (str.empty() || indicator || isspace((unsigned char)str[0])
+                    || isspace((unsigned char)str.back()) || str.back() == ':'
+                    || str.find(": ") != std::string::npos || str.find_first_of(special) != std::string::npos
+                    || !str.compare(0, 3, "---") || !str.compare(0, 3, "...")
+                    || (!(obj.getFlags() & Tag::PARSED)
+                        && (str[0] == '-' || isdigit(str[0]) || typedScalar(obj)))) {
+                return escapeQuoted(out, str, quote);
             }
-            if (level == YAML_KEY_STRING_LEVEL) {
-                static std::string keyspecial("!&*-:?{}[],#|>@`\"'%");
-                if (keyspecial.find_first_of(str[0]) != std::string::npos
-                        || str.find_first_of(":#") != std::string::npos) {
-                    return escapeQuoted(str, quote);
-                }
-            }
-            if (!(obj.getFlags() & Tag::PARSED) && (str[0] == '-' || isdigit(str[0]))) {
-                return escapeQuoted(str, quote);
-            }
-            return str;  // actually unquoted!
+            out += str;  // actually unquoted!
+            return;
         }
-        case Tag::YAML_BLOCKSTRING:
-            // block string node could have been moved/copied or flow level could be different from input file
-            if (level < flowLevel)
-                return blockString(obj.getString(), spacing(level));
+        case Tag::YAML_BLOCKSTRING: {
+            // block string node could have been moved/copied or flow level could be different from input
+            //  file; quote if first line starts w/ space (no indentation indicator in parser) or for |+
+            const std::string& str = obj.getString();
+            size_t p = str.find_first_not_of('\n');
+            if (level < flowLevel && p != std::string::npos && !isspace((unsigned char)str[p])
+                    && str.size() - str.find_last_not_of('\n') <= 2)
+                return blockString(out, str, spacing(level));
+        }
             [[fallthrough]];
         case Tag::YAML_DBLQUOTED:
         default:
-            return escapeDoubleQuoted(obj.getString());
+            return escapeDoubleQuoted(out, obj.getString());
         }
     case Tag::NUMBER:
     {
         double val = obj.getNumber();
-        return int64_t(val) == val ? std::to_string(int64_t(val)) : double2string(val);
+        bool isint = val > -9.2e18 && val < 9.2e18 && int64_t(val) == val;  // cast is UB for NaN, >= 2^63
+        // inf, nan (val - val is nan) as null: not valid JSON, and parser doesn't read YAML .inf/.nan
+        out += isint ? std::to_string(int64_t(val)) : val - val != 0 ? "null" : double2string(val);
+        return;
     }
     case Tag::JSON_NULL:
-        return "null";
+        out += "null";
+        return;
     case Tag::JSON_BOOL:
-        return obj.as<std::string>("false");  //obj.getNumber() != 0 ? "true" : "false";
+        out += obj.as<std::string>("false");  //obj.getNumber() != 0 ? "true" : "false";
+        return;
     case Tag::YAML_COMMENT:
-        return indent ? " #" + obj.getString() + "\n" : "";
+        if (indent) { out.append("#").append(obj.getString()); }
+        return;
     default:
-        return "";
+        return;
     }
 }
 
