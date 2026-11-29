@@ -30,6 +30,8 @@ namespace YAML {
 
 static inline bool isspace(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 
+static inline bool isblank(char c) { return c == ' ' || c == '\t'; }
+
 static inline bool isdelim(char c) {
     return c == ',' || c == ':' || c == ']' || c == '}' || isspace(c) || c == '#' || !c;
 }
@@ -43,9 +45,16 @@ static inline bool isendscalar(char c, char d) {
     return c == '\r' || c == '\n' || (c == ':' && isspace(d)) || (d == '#' && isspace(c));
 }
 
-static inline bool isarray(char c, char d) { return c == '-' && isspace(d); }
+// "- " (or "-" at end of input) at s
+static inline bool isarrayitem(const char* s, const char* ends) { return s < ends && *s == '-' && (s+1 == ends || isspace(s[1])); }
 
-static inline bool iskeydelim(char c, char d) { return c == ':' && isspace(d); }
+// document start marker "---"
+static inline bool isdocstart(const char* s, const char* ends) {
+    return s+3 <= ends && s[0] == '-' && s[1] == '-' && s[2] == '-' && (s+3 == ends || isspace(s[3]));
+}
+
+// ':' followed by space or end of input
+static inline bool iskeydelim(const char* s, const char* ends) { return s < ends && *s == ':' && (s+1 == ends || isspace(s[1])); }
 
 static inline bool isdigit(char c) { return c >= '0' && c <= '9'; }
 
@@ -60,6 +69,15 @@ static inline int char2int(char c) {
 }
 
 static double string2double(const char *s, char **endptr) {
+#ifdef GAML_DOUBLE_CONV
+    // correctly rounded (gason's version below can be off by a few ulp)
+    using namespace double_conversion;
+    static const StringToDoubleConverter S2D(StringToDoubleConverter::ALLOW_TRAILING_JUNK, 0.0, 0.0, nullptr, nullptr);
+    int processed = 0;
+    double result = S2D.StringToDouble(s, int(strlen(s)), &processed);
+    *endptr = (char*)s + processed;
+    return result;
+#else
     char ch = *s;
     if (ch == '-')
         ++s;
@@ -103,6 +121,7 @@ static double string2double(const char *s, char **endptr) {
 
     *endptr = (char*)s;
     return ch == '-' ? -result : result;
+#endif
 }
 
 // float to string is non-trivial
@@ -123,6 +142,27 @@ static std::string double2string(double f, unsigned int prec = 16) {
     snprintf(buff, 64, "%g", f);
     return std::string(buff);
 #endif
+}
+
+// line folding for '>' block scalar: break between two lines becomes a space; break followed by empty
+//  lines is dropped (each empty line gives a '\n'); breaks next to more indented lines are kept
+static std::string foldBlock(const std::string& s) {
+    size_t end = s.find_last_not_of('\n');
+    if (end == std::string::npos) { return s; }
+    std::string res;
+    size_t linebeg = 0;
+    for (size_t ii = 0; ii < s.size(); ++ii) {
+        char c = s[ii];
+        if (c == '\n' && ii < end && ii > linebeg) {  // break after non-empty line, w/ more content after
+            bool spaced = isblank(s[linebeg]) || isblank(s[ii+1]);
+            if (spaced) { res.push_back('\n'); }
+            else if (s[ii+1] != '\n') { res.push_back(' '); }
+        } else {
+            res.push_back(c);
+        }
+        if (c == '\n') { linebeg = ii + 1; }
+    }
+    return res;
 }
 
 static inline ListNode* insertAfter(ListNode* tail, ListNode* node) {
@@ -253,10 +293,9 @@ bool Node::remove(const char* key) {
     while (*obj && (*obj)->key != key) {
         obj = &(*obj)->next;
     }
-    if (*obj) {
-        delete std::exchange(*obj, (*obj)->next);
-    }
-    return bool(*obj);
+    if (!*obj) { return false; }
+    delete std::exchange(*obj, (*obj)->next);
+    return true;
 }
 
 Node& Node::insert(int idx, Node&& val) {
@@ -422,7 +461,7 @@ static inline const char* escapedChar(char c) {
 
 const char* jsonStrError(Error err) {
     static const char* errorMsg[] = {"ok", "bad number", "bad string", "bad identifier", "stack overflow",
-        "stack underflow", "mismatched bracket", "unexpected character", "unquoted key", "breaking bad",
+        "mismatched bracket", "unexpected character", "unquoted key", "breaking bad",
         "allocation failure", "invalid error code"};
     return errorMsg[std::min(size_t(err), size_t(Error::COUNT))];
 }
@@ -454,23 +493,156 @@ Node parse(const char* s, size_t len, int flags, ParseResult* resultout) {
     return doc;
 }
 
+// scanners for parseTo(): on error, s is left at error position
+
+static const char* skipLine(const char* s, const char* ends) {
+    while (s < ends && *s != '\r' && *s != '\n') { ++s; }
+    return s;
+}
+
+static void appendUtf8(std::string& out, int u) {
+    if (u < 0x80) {
+        out.push_back(u);
+    } else if (u < 0x800) {
+        out.push_back(0xC0 | (u >> 6));
+        out.push_back(0x80 | (u & 0x3F));
+    } else {
+        out.push_back(0xE0 | (u >> 12));
+        out.push_back(0x80 | ((u >> 6) & 0x3F));
+        out.push_back(0x80 | (u & 0x3F));
+    }
+}
+
+// s points after opening quote; on success, s points after closing quote
+static Error scanDoubleQuoted(const char*& s, const char* ends, int& linenum, std::string& out) {
+    const char* s0 = s;
+    for (; s < ends; ++s) {
+        if (*s == '\n') {
+            ++linenum;
+        } else if (*s == '"') {
+            out.append(s0, s++);
+            return Error::OK;
+        } else if (*s == '\\') {
+            out.append(s0, s);
+            if (++s == ends || (*s == '\r' && ++s == ends)) { return Error::BAD_STRING; }
+            if (*s == 'u') {
+                if (s + 5 > ends) { return Error::BAD_STRING; }
+                int u = 0;
+                for (int ii = 0; ii < 4; ++ii) {
+                    if (!isxdigit(*++s)) { return Error::BAD_STRING; }
+                    u = u * 16 + char2int(*s);
+                }
+                appendUtf8(out, u);  // TODO: surrogate pair (\uD83D\uDE00) gives invalid UTF-8 (2x 3 bytes)
+            } else if (*s == '\n') {  // line continuation: skip line break and leading whitespace
+                ++linenum;
+                while (s+1 < ends && isblank(s[1])) { ++s; }
+            } else if (isblank(*s)) {  // YAML escapes "\ " and "\<TAB>"
+                out.push_back(*s);
+            } else if (char c = unescapedChar(*s)) {
+                out.push_back(c);
+            } else {
+                return Error::BAD_STRING;
+            }
+            s0 = s+1;
+        }
+    }
+    return Error::BAD_STRING;  // no closing quote
+}
+
+static Error scanSingleQuoted(const char*& s, const char* ends, int& linenum, std::string& out) {
+    const char* s0 = s;
+    for (; s < ends; ++s) {
+        if (*s == '\n') { ++linenum; }
+        if (*s == '\'') {
+            // only escape sequence allowed in single quoted strings is '' -> '
+            out.append(s0, s);
+            if (++s == ends || *s != '\'') { return Error::OK; }
+            s0 = s;
+        }
+    }
+    return Error::BAD_STRING;
+}
+
+// s points after '|' or '>'; content must be indented more than parentindent; on success s and linestart are
+//  at first non-space char and start of the line after the block
+static Error scanBlock(const char*& s, const char* ends, const char*& linestart, int& linenum,
+                       char style, int parentindent, std::string& out) {
+    char chomp = s < ends && !isspace(*s) ? *s++ : '\n';
+    while (s < ends && isblank(*s)) { ++s; }
+    if (s < ends && *s == '#') { s = skipLine(s, ends); }  // comment allowed after header
+
+    int blockindent = INT_MAX;
+    linestart = nullptr;
+    while (s < ends) {
+        if (*s == '\n') {
+            if (linestart) { out.push_back('\n'); }  // blank lines
+            linestart = ++s;
+            ++linenum;
+            continue;
+        }
+        if (isspace(*s) && (!linestart || s - linestart < blockindent)) { ++s; continue; }
+        if (!linestart) { return Error::BAD_STRING; }
+        if (s >= ends || s - linestart <= parentindent) { break; }
+
+        if (blockindent == INT_MAX) { blockindent = s - linestart; }
+        else if (s - linestart < blockindent) { return Error::BAD_STRING; }
+
+        const char* s0 = s;
+        s = skipLine(s, ends);
+        out.append(s0, s).push_back('\n');
+        linestart = nullptr;
+    }
+    if (style == '>') { out = foldBlock(out); }
+
+    if (out.empty()) {  // handle empty block
+    } else if (chomp == '-') {
+        out.pop_back();
+    } else if (chomp != '+') {
+        while (out.back() == '\n') { out.pop_back(); }
+        out.push_back('\n');
+    }
+    return Error::OK;
+}
+
+// for PARSE_JSON: convert unquoted scalar to bool, null, or number; error for YAML-only strings
+static Error toJson(Node& o) {
+    Tag t = o.getFlags() & Tag::YAML_STRINGMASK;
+    if (t == Tag::YAML_SINGLEQUOTED || t == Tag::YAML_BLOCKSTRING) { return Error::UNEXPECTED_CHAR; }
+    if (t != Tag::YAML_UNQUOTED) { return Error::OK; }
+    const std::string& str = o.getString();
+    if (str == "true" || str == "false") {
+        o = Node(str == "true", Tag::JSON_BOOL | Tag::PARSED);
+    } else if (str == "null") {
+        o = Node(Tag::JSON_NULL | Tag::PARSED);
+    } else {
+        char* endnum;
+        double val = string2double(o.getCStr(), &endnum);
+        if (*endnum != '\0') { return Error::BAD_NUMBER; }
+        o = Node(val, Tag::NUMBER | Tag::PARSED);
+    }
+    return Error::OK;
+}
+
 ParseResult parseTo(const char *s, size_t len, Node *valueout, int flags) {
     constexpr size_t PARSE_STACK_SIZE = 32;
-    ListNode* tails[PARSE_STACK_SIZE];
+    // slot 0: sentinel for top level (no key, indent below any line); pos is number of open collections
+    ListNode* tails[PARSE_STACK_SIZE] = {};  // nullptr above pos; comments before first collection go to [1]
     Tag tags[PARSE_STACK_SIZE];
     Node keys[PARSE_STACK_SIZE];
-    int indents[PARSE_STACK_SIZE];
+    int indents[PARSE_STACK_SIZE] = {-2};
 
     Node o(Tag::UNDEFINED);
-    int pos = -1;
+    int pos = 0;
+    // on error, delete collections under construction
+    struct Cleanup { ListNode** tails; ~Cleanup() {
+        for (size_t ii = 0; ii < PARSE_STACK_SIZE; ++ii) { listToValue(Tag::ARRAY, tails[ii]); }
+    } } cleanup{tails};
     int indent = 0;
     int flowlevel = 0;
     int linenum = 1;
     bool separator = true;
-    bool startobj = false;
+    bool docstart = false;  // seen "---"
     char nextchar;
-    ListNode* node;
-    std::string temp;
     const char* s0 = s;
     const char* linestart = s;
     const char* endptr = s;
@@ -485,179 +657,111 @@ ParseResult parseTo(const char *s, size_t len, Node *valueout, int flags) {
             ++s;
         }
         if (s == ends) {
-            if (flowlevel || startobj) { return {Error::MISMATCH_BRACKET, linenum, s}; }
+            if (flowlevel) { return {Error::MISMATCH_BRACKET, linenum, s}; }
             indent = -1;
+            linestart = s;  // end of input ends the line (for key w/o value at end)
         } else {
-            if (linestart) { indent = s - linestart; }
+            // doubled so that "- " can add 1 and "key:\n- item" nests under key
+            if (linestart) { indent = 2*(s - linestart) + isarrayitem(s, ends); }
             if (*s == '{' || *s == '[') { ++flowlevel; }
         }
 
-        if (startobj) {
+        if (o) {
             ++s;  // skip ':'
             nextchar = '{';
         } else if (flowlevel || (s < ends && *s == '#')) {
             endptr = s0 = s;
             nextchar = *s++;
-        } else if (linestart && pos >= 0 && indent <= indents[pos] && keys[pos]) {
+        } else if (linestart && indent == 0 && isdocstart(s, ends)) {
+            // "---" before document is skipped; we only support a single document per stream
+            if (pos || docstart) { return {Error::UNEXPECTED_CHAR, linenum, s}; }
+            docstart = true;
+            s += 3;
+            while (s < ends && isblank(*s)) { ++s; }
+            if (s < ends && *s != '#' && *s != '\r' && *s != '\n')
+                return {Error::UNEXPECTED_CHAR, linenum, s};
+            s = skipLine(s, ends);
+            continue;
+        } else if (linestart && indent <= indents[pos] && keys[pos]) {
             // next non-empty, non-comment line after key has same or less indent -> key w/o value
-            if (!separator || tags[pos] != Tag::OBJECT) { return {Error::UNEXPECTED_CHAR, linenum, s}; }
-            o = Node("~");  // key w/o value -> null value
-            nextchar = '\x7F';  // skip switch() to add object item
-        } else if (pos >= 0 && indent < indents[pos]) {
+            if (!separator) { return {Error::UNEXPECTED_CHAR, linenum, endptr}; }
+            Node nul("~", Tag::STRING | Tag::PARSED);
+            tails[pos] = insertAfter(tails[pos], new ListNode{std::move(nul), nullptr, std::move(keys[pos])});
+            continue;
+        } else if (indent < indents[pos]) {
+            if (pos == 1 && s < ends) { return {Error::UNEXPECTED_CHAR, linenum, s}; }
             nextchar = tags[pos] == Tag::ARRAY ? ']' : '}';
-        } else if (linestart && s+1 < ends && isarray(*s, s[1])) {
-            if (pos < 0 || indent > indents[pos]) { nextchar = '['; }
-            else if (tags[pos] == Tag::ARRAY) { ++s; continue; }
-            else { return {Error::UNEXPECTED_CHAR, linenum, s}; }
+        } else if (linestart && isarrayitem(s, ends)) {
+            // TODO: empty item ("-" w/o value) is dropped instead of being null ("~") as in YAML
+            if (indent == indents[pos]) { ++s; continue; }
+            nextchar = '[';
         } else {
             endptr = s0 = s;
-            nextchar = *s++;
+            nextchar = s < ends ? *s++ : '\0';  // input may not be '\0' terminated
+            if (isflowdelim(nextchar)) { return {Error::UNEXPECTED_CHAR, linenum, s0}; }
             linestart = nullptr;
         }
 
         switch (nextchar) {
-        case '\x7F': break;  // special code to skip switch ... don't want to wrap switch in if() {}
         case '"':
-            ++s0;  // skip "
-            for (; s < ends; ++s) {
-                if (*s == '\\') {
-                    temp.append(s0, s);
-                    if (++s == ends || (*s == '\r' && ++s == ends)) {  // handle \ at end of line
-                        return {Error::BAD_STRING, linenum, endptr};
-                    }
-                    if (*s == 'u') {
-                        if (s + 5 > ends) { return {Error::BAD_STRING, linenum, s}; }
-                        int u = 0;
-                        for (int i = 0; i < 4; ++i) {
-                            if (!isxdigit(*++s)) { return {Error::BAD_STRING, linenum, s}; }
-                            u = u * 16 + char2int(*s);
-                        }
-                        if (u < 0x80) {
-                            temp.push_back(u);
-                        } else if (u < 0x800) {
-                            temp.push_back(0xC0 | (u >> 6));
-                            temp.push_back(0x80 | (u & 0x3F));
-                        } else {
-                            temp.push_back(0xE0 | (u >> 12));
-                            temp.push_back(0x80 | ((u >> 6) & 0x3F));
-                            temp.push_back(0x80 | (u & 0x3F));
-                        }
-                    } else if (*s == '\n') {  // don't insert anything (line continuation)
-                    } else if (char c = unescapedChar(*s)) {
-                        temp.push_back(c);
-                    } else {
-                        return {Error::BAD_STRING, linenum, s};
-                    }
-                    s0 = s+1;
-                } else if (*s == '"') {
-                    temp.append(s0, s++);
-                    break;
-                }
-            }
-            if (s < ends && !isdelim(*s)) { return {Error::BAD_STRING, linenum, s}; }
-            o = Node(temp, Tag::YAML_DBLQUOTED | Tag::PARSED);
-            temp.clear();
+        case '\'': {
+            std::string str;
+            Error err = nextchar == '"' ? scanDoubleQuoted(s, ends, linenum, str) : scanSingleQuoted(s, ends, linenum, str);
+            if (err == Error::OK && s < ends && !isdelim(*s)) { err = Error::BAD_STRING; }
+            if (err != Error::OK) { return {err, linenum, s}; }
+            o = Node(std::move(str), (nextchar == '"' ? Tag::YAML_DBLQUOTED : Tag::YAML_SINGLEQUOTED) | Tag::PARSED);
             break;
+        }
         case '[':
         case '{':
+            // flowlevel was already incremented for this bracket, so > 1 means we're inside a flow collection;
+            //  in a block object, a nested collection (except a new object) needs key and ':'
+            if (!separator && (flowlevel > 1 || (!o && tags[pos] == Tag::OBJECT)))
+                return {Error::UNEXPECTED_CHAR, linenum, endptr};
             if (++pos == PARSE_STACK_SIZE)
                 return {Error::STACK_OVERFLOW, linenum, endptr};
-            tails[pos] = nullptr;
             tags[pos] = (nextchar == '{' ? Tag::OBJECT : Tag::ARRAY);
-            keys[pos] = startobj ? std::move(o) : Node();  //nullptr;
+            keys[pos] = std::move(o);  // o is empty (moved from) unless starting object
             indents[pos] = indent;
             separator = true;
-            startobj = false;
             continue;
         case ']':
         case '}':
-            if (pos == -1)
-                return {Error::STACK_UNDERFLOW, linenum, endptr};
             if (tags[pos] != (nextchar == '}' ? Tag::OBJECT : Tag::ARRAY))
                 return {Error::MISMATCH_BRACKET, linenum, endptr};
-            if (nextchar == '}' && keys[pos])  // != nullptr)
+            if (keys[pos])
                 return {Error::UNEXPECTED_CHAR, linenum, endptr};
             if (flowlevel > 0) {
                 tags[pos] = tags[pos] | Tag::YAML_FLOW;
                 --flowlevel;
             }
-            o = listToValue(tags[pos], tails[pos]);
+            o = listToValue(tags[pos], std::exchange(tails[pos], nullptr));
             --pos;
+            separator = true;  // separator before collection was checked at '[' or '{'
             break;
         case ':':
-            if (separator || !keys[pos]) { return {Error::UNEXPECTED_CHAR, linenum, endptr}; }
-            separator = true;
-            continue;
         case ',':
-            if (separator || keys[pos]) { return {Error::UNEXPECTED_CHAR, linenum, endptr}; }
+            if (separator || !keys[pos] == (nextchar == ':'))
+                return {Error::UNEXPECTED_CHAR, linenum, endptr};
             separator = true;
             continue;
         case '\0':
-            if (pos != -1) { return {Error::MISMATCH_BRACKET, linenum, endptr}; }
             break;
         // YAML only below
         case '#':  // comment
-            while (s < ends && *s != '\r' && *s != '\n') { ++s; }
-            if (flags & PARSE_COMMENTS) {
-                o = Node(std::string(s0+1, s), Tag::YAML_COMMENT | Tag::PARSED);
-                break;
+            s = skipLine(s, ends);
+            if (flags & PARSE_COMMENTS) {  // add as item w/o key to current collection
+                ListNode*& tail = tails[std::max(pos, 1)];
+                Node comment(std::string(s0+1, s), Tag::YAML_COMMENT | Tag::PARSED);
+                tail = insertAfter(tail, new ListNode{std::move(comment)});
             }
             continue;
-        case '\'':  // single quoted string
-            ++s0;  // skip '
-            for (; s < ends; ++s) {
-                char c = *s;
-                if (c == '\'') {
-                    // only escape sequence allowed in single quoted strings is '' -> '
-                    temp.append(s0, s);
-                    if (++s == ends || *s != '\'') { break; }
-                    s0 = s;
-                }
-            }
-            if (s < ends && !isdelim(*s)) { return {Error::BAD_STRING, linenum, s}; }
-            o = Node(temp, Tag::YAML_SINGLEQUOTED | Tag::PARSED);
-            temp.clear();
-            break;
         case '|':  // literal block scalar
-        case '>':  // folded block scalar
-        {
-            char chomp = *s;
-            if (!isspace(chomp)) { ++s; }
-
-            int blockindent = INT_MAX;
-            linestart = nullptr;
-            while (s < ends) {
-                if (*s == '\n') {
-                    if (linestart) { temp.push_back('\n'); }  // blank lines
-                    linestart = ++s;
-                    ++linenum;
-                    continue;
-                }
-                if (isspace(*s) && (++s, !linestart || s - linestart < blockindent)) { continue; }
-                if (!linestart) { return {Error::BAD_STRING, linenum, s}; }
-                if (s >= ends || s - linestart <= indent) { break; }
-
-                if (blockindent == INT_MAX) { blockindent = s - linestart; }
-                else if (s - linestart < blockindent) { return {Error::BAD_STRING, linenum, s}; }
-
-                s0 = s;
-                while (s < ends && *s != '\r' && *s != '\n') { ++s; }
-                temp.append(s0, s);
-
-                temp.push_back(nextchar == '|' ? '\n' : ' ');
-                linestart = nullptr;
-            }
-
-            if (temp.empty()) {  // handle empty block
-            } else if (chomp == '-') {
-                temp.pop_back();
-            } else if (chomp != '+') {
-                while (temp.back() == '\n') { temp.pop_back(); }
-                temp.push_back('\n');
-            }
-
-            o = Node(temp, Tag::YAML_BLOCKSTRING | Tag::PARSED);
-            temp.clear();  // note that we do not move temp
+        case '>': {  // folded block scalar
+            std::string str;
+            Error err = scanBlock(s, ends, linestart, linenum, nextchar, indents[pos]/2, str);
+            if (err != Error::OK) { return {err, linenum, s}; }
+            o = Node(std::move(str), Tag::YAML_BLOCKSTRING | Tag::PARSED);
             endptr = s;
             break;
         }
@@ -669,14 +773,6 @@ ParseResult parseTo(const char *s, size_t len, Node *valueout, int flags) {
         case '@':  // reserved
         case '`':  // reserved
             return {Error::UNEXPECTED_CHAR, linenum, endptr};
-        case '-':  // '-' could be array element, document separator, unquoted string, or number
-            // '---' separates multiple documents in a single stream
-            if (linestart && indent == 0 && *s == '-' && s[1] == '-') {
-                if (pos != -1) { return {Error::UNEXPECTED_CHAR, linenum, endptr}; }
-                s += 2;
-                break;
-            }
-            [[fallthrough]];
         default:  // unquoted string
             if (flowlevel) {  // flow key or value
                 while (s+1 < ends && !isflowdelim(*s) &&
@@ -690,56 +786,30 @@ ParseResult parseTo(const char *s, size_t len, Node *valueout, int flags) {
             break;
         }
 
+        // flow collection items must be separated by ',' (and keys from values by ':')
+        if (flowlevel && !separator) { return {Error::UNEXPECTED_CHAR, linenum, endptr}; }
         separator = false;
 
         // wait until we see "key: " before starting object to handle single values and objects in arrays
-        if (!flowlevel && (pos < 0 || indent > indents[pos]) && s+1 < ends && iskeydelim(*s, s[1])) {
-            startobj = true;
-            continue;
-        }
+        if (!flowlevel && indent > indents[pos] && iskeydelim(s, ends)) { continue; }
 
-        // check for invalid JSON if requested
         if ((flags & PARSE_JSON) && o.getTag() == Tag::STRING) {
-            Tag t = o.getFlags() & Tag::YAML_STRINGMASK;
-            if (t == Tag::YAML_SINGLEQUOTED || t == Tag::YAML_BLOCKSTRING || t == Tag::YAML_COMMENT) {
-                return {Error::UNEXPECTED_CHAR, linenum, endptr};
-            }
-            if (t == Tag::YAML_UNQUOTED) {
-                if (o.getString() == "true") {
-                    o = Node(1, Tag::JSON_BOOL | Tag::PARSED);
-                } else if (o.getString() == "false") {
-                    o = Node(0.0, Tag::JSON_BOOL | Tag::PARSED);
-                } else if (o.getString() == "null") {
-                    o = Node(Tag::JSON_NULL | Tag::PARSED);
-                } else {
-                    // try to parse as number
-                    char* endnum;
-                    double val = string2double(o.getCStr(), &endnum);
-                    if (*endnum != '\0') { return {Error::BAD_NUMBER, linenum, endptr}; }
-                    o = Node(val, Tag::NUMBER | Tag::PARSED);
-                }
-            }
+            Error err = toJson(o);
+            if (err != Error::OK) { return {err, linenum, endptr}; }
         }
 
-        if (pos == -1) {
+        if (!pos) {
             *valueout = std::move(o);
             return {Error::OK, linenum, s};
         }
 
-        if (tags[pos] == Tag::OBJECT) {
-            if (!keys[pos]) {
-                if (o.getTag() != Tag::STRING)
-                    return {Error::UNQUOTED_KEY, linenum, endptr};
-                keys[pos] = std::move(o);  //o.getString().c_str();
-                continue;
-            }
-            node = new ListNode{std::move(o), nullptr, std::move(keys[pos])};
-            tails[pos] = insertAfter(tails[pos], node);
-            keys[pos] = Node();
-        } else {
-            node = new ListNode{std::move(o), nullptr, {}};
-            tails[pos] = insertAfter(tails[pos], node);
+        if (tags[pos] == Tag::OBJECT && !keys[pos]) {
+            if (o.getTag() != Tag::STRING)
+                return {Error::UNQUOTED_KEY, linenum, endptr};
+            keys[pos] = std::move(o);  //o.getString().c_str();
+            continue;
         }
+        tails[pos] = insertAfter(tails[pos], new ListNode{std::move(o), nullptr, std::move(keys[pos])});
     }
 }
 
