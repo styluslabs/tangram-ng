@@ -68,9 +68,22 @@ static inline int char2int(char c) {
     return (c & ~' ') - 'A' + 10;
 }
 
+// correctly rounded: up to 15 digits w/o exponent are exact as an integer, so m / 10^k is exact w/ one division
+//  (Clinger's fast path); otherwise use double-conversion or strtod (note strtod is locale dependent)
 static double string2double(const char *s, char **endptr) {
+    static const double pow10[] = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+    const char* p = s + (*s == '-');
+    uint64_t m = 0;
+    int ndigits = 0, nfrac = 0;
+    for (; isdigit(*p); ++p, ++ndigits) { m = m*10 + (*p - '0'); }
+    if (*p == '.') {
+        for (++p; isdigit(*p); ++p, ++ndigits, ++nfrac) { m = m*10 + (*p - '0'); }
+    }
+    if (ndigits > 0 && ndigits <= 15 && *p != 'e' && *p != 'E') {
+        *endptr = (char*)p;
+        return (*s == '-' ? -1 : 1) * (m / pow10[nfrac]);
+    }
 #ifdef GAML_DOUBLE_CONV
-    // correctly rounded (gason's version below can be off by a few ulp)
     using namespace double_conversion;
     static const StringToDoubleConverter S2D(StringToDoubleConverter::ALLOW_TRAILING_JUNK, 0.0, 0.0, nullptr, nullptr);
     int processed = 0;
@@ -78,49 +91,7 @@ static double string2double(const char *s, char **endptr) {
     *endptr = (char*)s + processed;
     return result;
 #else
-    char ch = *s;
-    if (ch == '-')
-        ++s;
-
-    double result = 0;
-    while (isdigit(*s))
-        result = (result * 10) + (*s++ - '0');
-
-    if (*s == '.') {
-        ++s;
-
-        double fraction = 1;
-        while (isdigit(*s)) {
-            fraction *= 0.1;
-            result += (*s++ - '0') * fraction;
-        }
-    }
-
-    if (*s == 'e' || *s == 'E') {
-        ++s;
-
-        double base = 10;
-        if (*s == '+')
-            ++s;
-        else if (*s == '-') {
-            ++s;
-            base = 0.1;
-        }
-
-        unsigned int exponent = 0;
-        while (isdigit(*s))
-            exponent = (exponent * 10) + (*s++ - '0');
-
-        double power = 1;
-        for (; exponent; exponent >>= 1, base *= base)
-            if (exponent & 1)
-                power *= base;
-
-        result *= power;
-    }
-
-    *endptr = (char*)s;
-    return ch == '-' ? -result : result;
+    return strtod(s, endptr);
 #endif
 }
 
@@ -355,10 +326,8 @@ template<> double Node::as(double _default, bool* ok) const {
         char* endptr = nullptr;
         auto s = getString();
         double val = _default;
-        if (s.size() > 2 && s[0] == '0' && s[1] != '.') {
-            if (s[1] == 'x') { val = strtoul(&s[2], &endptr, 16); }
-            else if (s[1] == 'b') { val = strtoul(&s[2], &endptr, 2); }
-            else if (s[1] == 'o') { val = strtoul(&s[2], &endptr, 8); }
+        if (s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'b' || s[1] == 'o')) {
+            val = strtoul(&s[2], &endptr, s[1] == 'x' ? 16 : s[1] == 'b' ? 2 : 8);
         } else if (!s.empty()) {
             val = string2double(s.c_str(), &endptr);
         }
