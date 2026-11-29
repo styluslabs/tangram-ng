@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cfloat>
 #include <memory>
 #include <mutex>
 #include <atomic>
@@ -52,6 +53,9 @@ public:
   DepthData m_depthData[2];
   int m_minZoom = 0;
   float m_terrainScale = 1.0f;
+  // elevation is clamped to this minimum (should match TANGRAM_MIN_ELEVATION in terrain shader), e.g., so
+  //  ocean is flat at sea level w/ bathymetric elevation data
+  float m_minElevation = -FLT_MAX;
 
   static std::unique_ptr<RenderState> m_renderState;
   static std::unique_ptr<AsyncWorker> offscreenWorker;

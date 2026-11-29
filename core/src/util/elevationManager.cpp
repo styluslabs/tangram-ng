@@ -126,7 +126,7 @@ double ElevationManager::getElevation(ProjectedMeters pos, bool& ok)
     TileID tileId = MapProjection::projectedMetersTile(pos, prevTileId.z);
     if(tileId == prevTileId) {
       if(auto tex = prevTex.lock())
-        return elevationLerp(*tex.get(), tileId, pos);
+        return std::max(elevationLerp(*tex.get(), tileId, pos), double(m_minElevation));
     }
   }
 
@@ -135,7 +135,7 @@ double ElevationManager::getElevation(ProjectedMeters pos, bool& ok)
     prevTileId = raster.tileID;
     prevTex = raster.texture;
     ok = raster.tileID.z + 4 > m_minZoom;
-    return elevationLerp(*raster.texture, raster.tileID, pos);
+    return std::max(elevationLerp(*raster.texture, raster.tileID, pos), double(m_minElevation));
   }
 
   ok = false;
@@ -185,7 +185,7 @@ glm::vec2 ElevationManager::getMinMaxElev(TileID tileId, int ancestors)
     tex->userData = std::make_shared<ElevTexInfo>(info);
   }
   auto* info = static_cast<ElevTexInfo*>(tex->userData.get());
-  return {info->min, info->max};
+  return {std::max(info->min, m_minElevation), std::max(info->max, m_minElevation)};
 }
 
 void ElevationManager::renderTerrainDepth(RenderState& _rs, const View& _view,
