@@ -45,7 +45,8 @@ void ContourTextStyleBuilder::setup(const Tile& _tile) {
     TextStyleBuilder::setup(_tile);
 }
 
-static float getContourLine(Texture& tex, TileID& tileId, glm::vec2 pos, float elevStep, Line& line) {
+static float getContourLine(Texture& tex, TileID& tileId, glm::vec2 pos, float elevStep, float bathyScale,
+                            Line& line) {
 
     const float tileSize = 256.0f * std::exp2(tileId.s - tileId.z);
     const float maxPosErr = 0.25f/tileSize;
@@ -61,8 +62,10 @@ static float getContourLine(Texture& tex, TileID& tileId, glm::vec2 pos, float e
         do {
             float elev = ElevationManager::elevationLerp(tex, pos, &grad);
             if (std::isnan(level)) {
-                level = std::round(elev/elevStep)*elevStep;
-                if (level <= 0) { return NAN; }
+                // larger interval below sea level (bathymetry); 0 is a multiple of both so lines are consistent
+                float levelStep = elev < 0 ? elevStep*bathyScale : elevStep;
+                level = std::round(elev/levelStep)*levelStep;
+                if (level == 0) { return NAN; }
             }
 
             if (elev < level && !(elev < lowerElev)) {  // use false compare to handle NAN
@@ -110,7 +113,8 @@ bool ContourTextStyleBuilder::addFeature(const Feature& _feat, const DrawRule& _
 
     if (!m_texture || !checkRule(_rule)) { return false; }
 
-    bool metricUnits = static_cast<const ContourTextStyle&>(m_style).m_metricUnits;
+    auto& style = static_cast<const ContourTextStyle&>(m_style);
+    bool metricUnits = style.m_metricUnits;
     // text_source: units to append units to label; '_' since applyRule() will fail if params.text is empty
     Properties props = {{{"name", "_"}, {"units", metricUnits ? "_m": "_ft"}}};  //
     TextStyle::Parameters params = applyRule(_rule, props, false);  //_feat.props
@@ -141,7 +145,7 @@ bool ContourTextStyleBuilder::addFeature(const Feature& _feat, const DrawRule& _
             pos.x = (row + gridstart)/ngrid;
 
             Line line;
-            float level = getContourLine(*m_texture, m_tileId, pos, elevStep, line);
+            float level = getContourLine(*m_texture, m_tileId, pos, elevStep, style.m_bathyScale, line);
             if (std::isnan(level)) { continue; }
 
             LabelAttributes attrib;
@@ -171,6 +175,8 @@ std::unique_ptr<StyledMesh> ContourTextStyleBuilder::build() {
 
 void ContourTextStyle::build(const Scene& _scene) {
     m_metricUnits = _scene.options().metricUnits;
+    // must match contour line shader (BATHY_CONTOUR_SCALE in hillshade.yaml)
+    m_bathyScale = _scene.config()["global"]["bathy_contour_scale"].as<float>(1.0f);
     Style::build(_scene);
 }
 
@@ -228,7 +234,7 @@ bool ContourDebugStyleBuilder::addFeature(const Feature& _feat, const DrawRule& 
             pos.x = (row + gridstart)/ngrid;
 
             Line line;
-            float level = getContourLine(*m_texture, m_tileId, pos, elevStep, line);
+            float level = getContourLine(*m_texture, m_tileId, pos, elevStep, 1.0f, line);
             if(line.empty()) { continue; }
 
             GLuint abgr = std::isnan(level) ? 0xFF00FF00 : 0xFF0000FF;

@@ -17,6 +17,8 @@ public:
     std::unique_ptr<StyleBuilder> createBuilder() const override;
 
     bool m_metricUnits = true;
+    // contour interval multiplier below sea level
+    float m_bathyScale = 1.0f;
 };
 
 #ifdef TANGRAM_CONTOUR_DEBUG
