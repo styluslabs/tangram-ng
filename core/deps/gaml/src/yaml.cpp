@@ -974,157 +974,49 @@ std::string Dump(const Node& node) {
 
 #ifndef GAML_LIB_ONLY
 
-YAML::Node basicTests()
+// smoke test; the real tests are gamltest.cpp in the testing repo
+static bool basicTests()
 {
-  static const char* yaml = R"(# comment
-layer1:
-  "sub1": 4
-  'sub2': 'hello'
-  sub3: {a: 5, b: "test"}
-  empty_at_end:
-empty_layer:
-layer2:
-    -   item1
-    -          # empty array item
-    -   "item2"
-    -   - nested array
-        - second item
-    -   objinarray: val1
-        empty_map: {}
-        key2: val2
-        emptyatend:
+  const char* yaml = R"(# comment
+map:
+  plain: value with spaces
+  'single': 'it''s'
+  "double": "tab\t"
+  flow: {a: 5, b: [1, "x"]}
+seq:
+  - item
+  - - nested
+  - key: val
+    empty:
+block: |
+  line 1
+    indented
 )";
+  const char* json = R"({"n": 1.5, "b": true, "z": null, "s": ["x"]})";
 
-  static const char* json = R"({
-  "json1": {"sub1": 4, "sub2": "hello"},
-  "json2": ["item1", "item2"]
-})";
+  YAML::Node doc = YAML::parse(std::string(yaml), YAML::PARSE_COMMENTS);
+  doc.add("json") = YAML::parse(std::string(json), YAML::PARSE_JSON);
+  doc.merge({{"map", {{"merged", "a: b"}}}});
+  doc["seq"].push_back(4.5);
+  doc["map"].remove("plain");
+  bool ok = doc["map"]["flow"]["a"].as<int>() == 5 && doc["json"]["b"].as<bool>(false)
+      && doc["map"]["merged"].Scalar() == "a: b" && !doc["map"].has("plain");
 
-  static const char* colonspace = R"END(
-    import: imports/urls.yaml
-    fonts: { fontA: { url: https://host/font.woff } }
-    sources: { sourceA: { url: 'https://host/tiles/{z}/{y}/{x}.mvt' } }
-    textures:
-        tex1: { url: path/to/texture.png#not-a-comment, something: else }
-        tex2: { url: "../up_a_directory.png" }
-    styles:
-        styleA:
-            texture: https://host/font.woff#this-is-not-a-comment  #but this is
-            need:spaceto: make-a-key
-            shaders:
-                uniforms:
-                    u_tex1: "/at_root.png"
-                    u_tex2: ["path/to/texture.png", tex2]
-                    u_tex3: tex3
-                    u_bool: true
-                    u_float: 0.25
-)END";
-
-  static const char* blocks = R"(# comment
-pyblock: |+
-  def pyfn(x, y, z=10):
-    p = x+y
-    return p*z
-
-  def pyfn2(r):
-    return r*r
-jsonblock: |-
-  {"raw": "json", "not": "parsed"}
-notablock: 5
-emptyblock: |
-nested:
-  block: |
-    function fn(x,y) {
-      return x+y;
-    }
-alsonotablock: something
-)";
-
-  static const char* crlfblocks = "block1: |\r\n  Line 1\r\n  Line 2\r\n  Line 3\r\nblock2: |-\r\n  Line 4\r\n  \r\n  Line 6\r\n";
-
-  YAML::Node doc = YAML::parse(yaml);
-
-  doc.merge({
-    {"layer1", {
-      {"sub3", {
-          {"c", "merged"}
-      }}
-    }},
-    {"a", { {"b", "this is a.b"} }},
-    {"b", 4.6},
-    {"z", "true"},
-    {"empty", YAML::Map()}
-  });
-
-  std::string teststr = "teststr";
-  doc.add("more") = {
-    { "level1_1", 4 },
-    { "level1_2", 1.45435515E-45 },
-    { "level2", {
-        { "level2_1", teststr },
-        { "level2_2", "5.5" },
-    }},
-  };
-
-  doc["a"]["c"] = YAML::Array({"this is a.c[0]", "this is a.c[1]", "this is a.c[2]"});
-  doc["a"]["d"] = YAML::Array({ { {"a", 5}, {"b", "xxx"} }, "this is a.c[0]"});
-
-  doc["a"]["c"].push_back("this is a.c[3]");
-  doc["b"] = 5.6;
-  doc["cloned"] = doc["more"].clone();
-  doc.add("c") = YAML::Node({{"x", "this is c.x"}, {"y", "this is c.y"}, {"z", 4.5}});
-  doc["c"]["a"]["b"] = "create nested with # symbol";
-
-  const YAML::Node& nodec = doc["c"];
-  nodec["m"]["n"].as<std::string>("const Node doesn't create anything");
-
-  YAML::Node jdoc = YAML::parse(json);
-  //doc.add("jdoc") = std::move(*jdoc.value);
-  doc.add("jdoc") = std::move(jdoc);
-
-  doc["colonspace"] = YAML::parse(colonspace);
-
-  doc["single_scalar"] = YAML::parse("test_value");
-  doc["single_array"] = YAML::parse("- test_item");
-  doc["single_obj"] = YAML::parse("test_key:");
-
-  assert(doc["a"]["b"].Scalar() == "this is a.b");
-  assert(doc["b"].as<double>() == 5.6);
-
-  assert(doc["b"].as<int>() == 5);
-  assert(doc["b"].as<size_t>() == 5);
-  assert(doc["b"].as<float>() == 5.6f);
-
-  doc.remove("b");
-  assert(doc["b"].as<double>(0) == 0);
-
-  assert(doc["z"].as<bool>(false) == true);
-
-  doc["layer2"][3].insert(0, "first item");
-  doc["layer2"][3].remove(1);
-  doc["layer2"][3].push_back("fourth item");
-  doc["layer2"][3].insert(2, "third item");
-
-  doc["blocks"] = YAML::parse(blocks);
-
-  doc["crlfblocks"] = YAML::parse(crlfblocks);
-
-  YAML::Writer writer;
+  YAML::Writer writer, jsonwriter;
   writer.indent = 4;
-  writer.extraLines = 1;
+  jsonwriter.indent = 0;
   std::string out = writer.convert(doc);
   puts(out.c_str());
-  fflush(stdout);
-
-  return doc;
+  return ok && jsonwriter.convert(YAML::parse(out, YAML::PARSE_COMMENTS)) == jsonwriter.convert(doc);
 }
 
 int main(int argc, char **argv) {
 
     if (argc < 2) {
-        fprintf(stderr, "No input file specified!\n");
-        YAML::Node doc = basicTests();
-        return -1;
+        fprintf(stderr, "No input file specified, running basic tests\n");
+        bool ok = basicTests();
+        fprintf(stderr, ok ? "Basic tests passed\n" : "Basic tests FAILED\n");
+        return ok ? 0 : 1;
     }
 
     std::string infile(argv[1]);
@@ -1134,7 +1026,7 @@ int main(int argc, char **argv) {
 
     //size_t ext = in.find_last_of('.');
     //std::ofstream outstr(infile.substr(0, ext) + );
-    bool isJson = infile.substr(infile.size() - 5) == ".json";
+    bool isJson = infile.size() >= 5 && infile.compare(infile.size() - 5, 5, ".json") == 0;
 
     YAML::Node doc = YAML::parse(buffer.str(), isJson ? YAML::PARSE_JSON : 0);
 
