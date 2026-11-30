@@ -277,7 +277,7 @@ void PointStyleBuilder::addLabel(const Point& _point, const glm::vec4& _quad, Te
         {v3, {uvTR.x, uvBL.y}}}
         });
 
-#ifdef DEBUG
+#ifdef TANGRAM_LABEL_TEXT
     m_labels.back()->debugTag =  _params.texture + ":" +
         (!_params.sprite.empty() ? _params.sprite : _params.spriteDefault);
 #endif

@@ -16,6 +16,11 @@
 #include <limits>
 #include <memory>
 
+// Label::debugTag (label text or sprite name) for debugging and label dumps (UI automation); one string per label
+#if defined(DEBUG) && !defined(TANGRAM_LABEL_TEXT)
+#define TANGRAM_LABEL_TEXT 1
+#endif
+
 namespace Tangram {
 
 struct ScreenTransform;
@@ -165,7 +170,7 @@ public:
     void setAlpha(float _alpha);
 
     bool m_elevationSet = false;
-#ifdef DEBUG
+#ifdef TANGRAM_LABEL_TEXT
     std::string debugTag;
 #endif
 

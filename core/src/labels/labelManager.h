@@ -49,6 +49,33 @@ public:
     // number of label entries from the last updateLabelSet()
     size_t numLabels() const { return m_labels.size(); }
 
+    struct LabelEntry {
+
+        LabelEntry(Label* _label, Style* _style, const Tile* _tile, const Marker* _marker,
+                   bool _proxy, Range _screenTransform)
+            : label(_label),
+              style(_style),
+              tile(_tile),
+              marker(_marker),
+              priority(_label->options().priority),
+              proxy(_proxy),
+              transformRange(_screenTransform) {}
+
+        Label* label;
+        Style* style;
+        const Tile* tile;
+        const Marker* marker;
+        float priority;
+        bool proxy;
+
+        Range transformRange;
+        Range obbsRange;
+    };
+
+    // collidable labels from the last full updateLabelSet() (in z-order), e.g. for label dumps; pointers are
+    //  valid until tiles or markers change
+    const std::vector<LabelEntry>& labelEntries() const { return m_labels; }
+
 protected:
 
     using AABB = isect2d::AABB<glm::vec2>;
@@ -77,29 +104,6 @@ protected:
     bool m_needUpdate;
 
     isect2d::ISect2D<glm::vec2> m_isect2d;
-
-    struct LabelEntry {
-
-        LabelEntry(Label* _label, Style* _style, const Tile* _tile, const Marker* _marker,
-                   bool _proxy, Range _screenTransform)
-            : label(_label),
-              style(_style),
-              tile(_tile),
-              marker(_marker),
-              priority(_label->options().priority),
-              proxy(_proxy),
-              transformRange(_screenTransform) {}
-
-        Label* label;
-        Style* style;
-        const Tile* tile;
-        const Marker* marker;
-        float priority;
-        bool proxy;
-
-        Range transformRange;
-        Range obbsRange;
-    };
 
     static bool priorityComparator(const LabelEntry& _a, const LabelEntry& _b);
 
