@@ -826,7 +826,9 @@ std::shared_ptr<TileSource> SceneLoader::loadSource(const Node& _source, const s
                 LOGW("Invalid texture filtering: %s", Dump(filtering).c_str());
             }
         }
-        sourcePtr = std::make_shared<RasterSource>(_name, std::move(rawSources), options, zoomOptions);
+        auto rasterSrc = std::make_shared<RasterSource>(_name, std::move(rawSources), options, zoomOptions);
+        rasterSrc->m_smoothUpsampled = YamlUtil::getBoolOrDefault(_source["smooth_upsampled"], false);
+        sourcePtr = rasterSrc;
     } else {
         sourcePtr = std::make_shared<TileSource>(_name, std::move(rawSources), zoomOptions);
 

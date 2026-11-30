@@ -41,6 +41,8 @@ protected:
 public:
 
     bool m_keepTextureData = false;
+    // smooth float (DEM) textures bilinearly upsampled from coarser grid (source option smooth_upsampled)
+    bool m_smoothUpsampled = false;
 
     RasterSource(const std::string& _name, std::unique_ptr<DataSource> _sources,
                  TextureOptions _options, TileSource::ZoomOptions _zoomOptions = {});
