@@ -18,8 +18,10 @@ namespace Tangram {
 TileWorker::TileWorker(Platform& _platform, int _numWorker) : m_platform(_platform) {
     m_running = true;
 
-    for (int i = 0; i < _numWorker; i++) {
+    // last worker is raster only (none if no workers, e.g. placeholder Scene)
+    for (int ii = 0; ii < _numWorker + (_numWorker > 0); ii++) {
         auto worker = std::make_unique<Worker>();
+        worker->rasterOnly = ii == _numWorker;
         worker->thread = std::thread(&TileWorker::run, this, worker.get());
         m_workers.push_back(std::move(worker));
     }
@@ -44,7 +46,9 @@ void TileWorker::run(Worker* instance) {
             std::unique_lock<std::mutex> lock(m_mutex);
 
             // tasks wait in queue until their data is loaded
-            auto processable = [](const auto& t) { return t->isCanceled() || t->isDataDone(); };
+            auto processable = [&](const auto& t) {
+                return t->isCanceled() || (t->isDataDone() && (!instance->rasterOnly || t->source()->isRaster()));
+            };
             m_condition.wait(lock, [&] {
                 return (m_sceneComplete && std::any_of(m_queue.begin(), m_queue.end(), processable))
                     || !m_running || instance->tileBuilder;
@@ -66,7 +70,7 @@ void TileWorker::run(Worker* instance) {
                 continue;
             }
 
-            task = takeTask();
+            task = takeTask(instance->rasterOnly);
             if (!task) { continue; }
         }
 
@@ -80,7 +84,7 @@ void TileWorker::run(Worker* instance) {
     }
 }
 
-std::shared_ptr<TileTask> TileWorker::takeTask() {
+std::shared_ptr<TileTask> TileWorker::takeTask(bool _rasterOnly) {
     // Remove all canceled tasks
     auto removes = std::remove_if(m_queue.begin(), m_queue.end(), [](const auto& a) { return a->isCanceled(); });
     m_queue.erase(removes, m_queue.end());
@@ -97,6 +101,7 @@ std::shared_ptr<TileTask> TileWorker::takeTask() {
     };
     auto best = m_queue.end();
     for (auto it = m_queue.begin(); it != m_queue.end(); ++it) {
+        if (_rasterOnly && !(*it)->source()->isRaster()) { continue; }
         if ((*it)->isDataDone() && (best == m_queue.end() || higherPriority(*it, *best))) { best = it; }
     }
     if (best == m_queue.end()) { return nullptr; }

@@ -21,6 +21,8 @@ class TileWorker : public TileTaskQueue {
 
 public:
 
+    // _numWorker general workers plus one worker only for raster source tiles, which are cheap to build and would
+    //  otherwise wait behind slow vector tile builds (e.g. cached elevation tiles); no workers if _numWorker = 0
     TileWorker(Platform& _platform, int _numWorker);
 
     virtual ~TileWorker();
@@ -44,12 +46,14 @@ private:
     struct Worker {
         std::thread thread;
         std::unique_ptr<TileBuilder> tileBuilder;
+        bool rasterOnly = false;  // only builds tiles of raster sources
     };
 
     void run(Worker* instance);
 
-    // remove canceled tasks and pop highest priority task w/ data done, if any (m_mutex locked)
-    std::shared_ptr<TileTask> takeTask();
+    // remove canceled tasks and pop highest priority task w/ data done (and of a raster source if _rasterOnly), if
+    //  any (m_mutex locked)
+    std::shared_ptr<TileTask> takeTask(bool _rasterOnly);
 
     bool m_running;
 
