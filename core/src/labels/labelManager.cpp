@@ -316,6 +316,26 @@ void LabelManager::skipTransitions(const Scene& _scene, const std::vector<std::s
     }
 }
 
+// PROTOTYPE (label stability): LABELFIX env var bitmask: 1 = shown label beats non-shown before depth (same int
+//  priority); 2 = shown labels collide w/ shrunk OBBs (LABELFIX_SHRINK, default 0.8); 4 = shown labels use
+//  shorter repeat distance (LABELFIX_REPEAT, default 0.75); 8 = zoom-in incumbency (see s_zoomInIncumbency)
+static int labelFix() { static int f = getenv("LABELFIX") ? atoi(getenv("LABELFIX")) : 0; return f; }
+static float labelFixParam(const char* name, float dflt) { const char* v = getenv(name); return v ? atof(v) : dflt; }
+static bool wasShown(const Label* l) {
+    return !l->occludedLastFrame() && (l->state() & (Label::State::visible | Label::State::fading_in));
+}
+
+// LABELFIX & 8: zoom-in incumbency - set when zoom increases, cleared when it decreases (kept while settling)
+static bool s_zoomInIncumbency = false;
+// shown last frame, or a new label (rebuilt tile) matched to a visible label of the previous tile
+static bool incumbent(const Label* l) {
+    return wasShown(l) || l->state() == Label::State::skip_transition;
+}
+// new label (no history, not matched to a visible label of the previous tile) or one coming on screen
+static bool newLabel(const Label* l) {
+    return l->state() == Label::State::none || l->state() == Label::State::out_of_screen;
+}
+
 bool LabelManager::priorityComparator(const LabelEntry& _a, const LabelEntry& _b) {
     if (_a.proxy != _b.proxy) {
         return _b.proxy;  // non-proxy over proxy
@@ -323,6 +343,18 @@ bool LabelManager::priorityComparator(const LabelEntry& _a, const LabelEntry& _b
     // integer part of priority defines groups; fractional part only orders labels within a group (below)
     float aprio = std::floor(_a.priority);
     float bprio = std::floor(_b.priority);
+    if (s_zoomInIncumbency && _a.tile && _b.tile) {
+        // labels that existed but were hidden compete w/ a priority penalty (LABELFIX_PENALTY; default: after all
+        //  incumbents and new labels)
+        static float penalty = labelFixParam("LABELFIX_PENALTY", 1e6f);
+        // children use their parent's status so they stay after it (handleOcclusions() needs parent first)
+        auto hiddenOld = [](const Label* l) {
+            if (l->isChild() && l->relative()) { l = l->relative(); }
+            return !incumbent(l) && !newLabel(l);
+        };
+        if (hiddenOld(_a.label)) { aprio += penalty; }
+        if (hiddenOld(_b.label)) { bprio += penalty; }
+    }
     if (aprio != bprio) {
         return aprio < bprio;
     }
@@ -336,6 +368,10 @@ bool LabelManager::priorityComparator(const LabelEntry& _a, const LabelEntry& _b
 
     auto l1 = _a.label;
     auto l2 = _b.label;
+
+    if ((labelFix() & 1) && _a.tile && _b.tile && wasShown(l1) != wasShown(l2)) {
+        return wasShown(l1);
+    }
 
     // give priority to labels closer to camera
     float z1 = l1->screenCoord().z, z2 = l2->screenCoord().z;
@@ -481,7 +517,11 @@ void LabelManager::handleOcclusions(const ViewState& _viewState, bool _hideExtra
             l->occlude(false);
 
             // Occlude label when its obbs intersect with a previous label.
-            for (auto& obb : obbs) {
+            bool shrink = (labelFix() & 2) && wasShown(l);
+            static float shrinkf = labelFixParam("LABELFIX_SHRINK", 0.8f);
+            for (auto& obb0 : obbs) {
+                OBB obb = !shrink ? obb0 : OBB(obb0.getCentroid(), obb0.getAxes(),
+                                                obb0.getWidth()*shrinkf, obb0.getHeight()*shrinkf);
                 m_isect2d.intersect(obb.getExtent(), [&](auto& a, auto& b) {
                         size_t other = reinterpret_cast<size_t>(b.m_userData);
 
@@ -536,7 +576,12 @@ void LabelManager::handleOcclusions(const ViewState& _viewState, bool _hideExtra
 }
 
 bool LabelManager::withinRepeatDistance(Label *_label) {
-    float threshold2 = pow(_label->options().repeatDistance, 2);
+    float rd = _label->options().repeatDistance;
+    if ((labelFix() & 4) && wasShown(_label)) {
+        static float f = labelFixParam("LABELFIX_REPEAT", 0.75f);
+        rd *= f;
+    }
+    float threshold2 = rd*rd;
 
     auto it = m_repeatGroups.find(_label->options().repeatGroup);
     if (it != m_repeatGroups.end()) {
@@ -563,14 +608,19 @@ void LabelManager::updateLabelSet(const View& _view, float _dt, const Scene& _sc
     updateLabels(_viewState, _dt, _scene, _tiles, _markers, _onlyRender);
     if (_onlyRender) { return; }
 
-    // stable: labels that tie keep the order they were added in, the same in every run
-    std::stable_sort(m_labels.begin(), m_labels.end(), LabelManager::priorityComparator);
+    if (labelFix() & 8) {
+        if (_viewState.zoom > m_lastZoom + 1e-4f) { s_zoomInIncumbency = true; }
+        else if (_viewState.zoom < m_lastZoom - 1e-4f) { s_zoomInIncumbency = false; }
+    }
 
-    /// Mark labels to skip transitions
+    /// Mark labels to skip transitions (before sort, since incumbency uses it)
 
     if (int(m_lastZoom) != int(_viewState.zoom)) {
         skipTransitions(_scene, _tiles, *_scene.tileManager(), _viewState.zoom);
     }
+
+    // stable: labels that tie keep the order they were added in, the same in every run
+    std::stable_sort(m_labels.begin(), m_labels.end(), LabelManager::priorityComparator);
 
     m_isect2d.resize({_viewState.viewportSize.x / 256, _viewState.viewportSize.y / 256},
                      {_viewState.viewportSize.x, _viewState.viewportSize.y});
