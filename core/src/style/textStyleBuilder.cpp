@@ -17,15 +17,6 @@
 #include "util/lineSampler.h"
 #include "view/view.h"
 
-#ifdef FONTCONTEXT_STB
-#include <codecvt>
-#else
-#include "unicode/unistr.h"
-#include "unicode/schriter.h"
-#include "unicode/brkiter.h"
-#include "unicode/locid.h"
-#endif
-
 #include <glm/gtx/norm.hpp>
 #include <algorithm>
 #include <cmath>
@@ -790,95 +781,6 @@ TextStyle::Parameters TextStyleBuilder::applyRule(const DrawRule& _rule,
     return p;
 }
 
-#ifdef FONTCONTEXT_STB
-
-static std::wstring to_wstring(std::string const& s) {
-  std::wstring_convert<std::codecvt_utf8<wchar_t> > conv;
-  return conv.from_bytes(s);
-}
-
-static std::string to_string(std::wstring const& s) {
-  std::wstring_convert<std::codecvt_utf8<wchar_t> > conv;
-  return conv.to_bytes(s);
-}
-
-void applyTextTransform(const TextStyle::Parameters& _params, std::string& _string) {
-  static std::locale userlocale("");
-
-  if(_params.transform == TextLabelProperty::Transform::none)
-    return;
-  auto _wstring = to_wstring(_string);
-  switch (_params.transform) {
-  case TextLabelProperty::Transform::capitalize: {
-      bool was_space = true;
-      for (auto& c : _wstring) {
-          if(was_space)
-              c = std::toupper(c, userlocale);
-          was_space = std::isspace(c, userlocale);
-      }
-      break;
-  }
-  case TextLabelProperty::Transform::lowercase:
-      for (auto& c : _wstring)
-        c = std::tolower(c, userlocale);
-      break;
-  case TextLabelProperty::Transform::uppercase:
-      for (auto& c : _wstring)
-        c = std::toupper(c, userlocale);
-      break;
-  default:
-      break;
-  }
-  _string = to_string(_wstring);
-}
-
-#else
-
-void applyTextTransform(const TextStyle::Parameters& _params,
-                        icu::UnicodeString& _string) {
-
-    icu::Locale loc("en");
-
-    switch (_params.transform) {
-    case TextLabelProperty::Transform::capitalize: {
-        UErrorCode status{U_ZERO_ERROR};
-        auto *wordIterator = icu::BreakIterator::createWordInstance(loc, status);
-
-        if (U_SUCCESS(status)) { _string.toTitle(wordIterator); }
-
-        delete wordIterator;
-        break;
-    }
-    case TextLabelProperty::Transform::lowercase:
-        _string.toLower(loc);
-        break;
-    case TextLabelProperty::Transform::uppercase:
-        _string.toUpper(loc);
-        break;
-    default:
-        break;
-    }
-}
-
-bool isComplexShapingScript(const icu::UnicodeString& _text) {
-
-    // Taken from:
-    // https://github.com/tangrams/tangram/blob/labels-rebase/src/styles/text/canvas_text.js#L538-L553
-    // See also http://r12a.github.io/scripts/featurelist/
-
-    icu::StringCharacterIterator iterator(_text);
-    for (UChar c = iterator.first(); c != icu::CharacterIterator::DONE; c = iterator.next()) {
-        if (c >= u'\u0600' && c <= u'\u18AF') {
-            if ((c <= u'\u06FF') ||                   // Arabic:     "\u0600-\u06FF"
-                (c >= u'\u1800' && c <= u'\u18AF')) { // Mongolian:  "\u1800-\u18AF"
-                return true;
-            }
-        }
-    }
-    return false;
-}
-#endif
-
 bool TextStyleBuilder::prepareLabel(TextStyle::Parameters& _params, Label::Type _type,
                                     LabelAttributes& _attributes) {
 
@@ -886,23 +788,6 @@ bool TextStyleBuilder::prepareLabel(TextStyle::Parameters& _params, Label::Type 
         // Nothing to render!
         return false;
     }
-
-#ifdef FONTCONTEXT_STB
-    auto& text = _params.text;
-    applyTextTransform(_params, text);
-    _params.fontScale = 1.f;
-#else
-    auto text = icu::UnicodeString::fromUTF8(_params.text);
-
-    applyTextTransform(_params, text);
-
-    if (_type == Label::Type::line) {
-        _params.hasComplexShaping = isComplexShapingScript(text);
-    }
-
-    // Scale factor by which the texture glyphs are scaled to match fontSize
-    _params.fontScale = _params.fontSize / _params.font->size();
-#endif
 
     // Stroke width is normalized by the distance of the SDF spread, then
     // scaled to 255 and packed into the "alpha" channel of stroke.
@@ -917,12 +802,14 @@ bool TextStyleBuilder::prepareLabel(TextStyle::Parameters& _params, Label::Type 
     }
     _attributes.stroke = (_params.strokeColor & 0x00ffffff) + (strokeAttrib << 24);
     _attributes.fill = _params.fill;
-    _attributes.fontScale = std::min(int(_params.fontScale * 64.f), 255);
     _attributes.quadsStart = m_quads.size();
     _attributes.textRanges = TextRange{};
 
+    // applies text transform and sets _params.fontScale
     glm::vec2 bbox(0);
-    if (ctx->layoutText(_params, text, m_quads, m_atlasRefs, bbox, _attributes.textRanges)) {
+    bool ok = ctx->layoutText(_params, m_quads, m_atlasRefs, bbox, _attributes.textRanges);
+    _attributes.fontScale = std::min(int(_params.fontScale * 64.f), 255);
+    if (ok) {
 
         int start = _attributes.quadsStart;
         for (auto& range : _attributes.textRanges) {

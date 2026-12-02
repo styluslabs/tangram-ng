@@ -70,7 +70,6 @@ MODULE_SOURCES = \
   src/style/textStyleBuilder.cpp      \
   src/style/contourTextStyle.cpp      \
   src/text/fontContext.cpp            \
-  src/text/textUtil.cpp               \
   src/tile/tile.cpp                   \
   src/tile/tileBuilder.cpp            \
   src/tile/tileManager.cpp            \

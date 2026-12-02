@@ -149,8 +149,6 @@ add_library(tangram-core
   src/style/contourTextStyle.cpp
   src/text/fontContext.h
   src/text/fontContext.cpp
-  src/text/textUtil.h
-  src/text/textUtil.cpp
   src/tile/tile.h
   src/tile/tile.cpp
   src/tile/tileBuilder.h

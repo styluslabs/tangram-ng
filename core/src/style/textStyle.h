@@ -10,16 +10,10 @@
 #include <vector>
 #include <string>
 
-#ifdef FONTCONTEXT_STB
 namespace Tangram {
-    using FontHandle = size_t;
+    // font id from FontContext::getFont(); 0 = no font
+    using FontHandle = int;
 }
-#else
-namespace alfons { class Font; }
-namespace Tangram {
-    using FontHandle = std::shared_ptr<alfons::Font>;
-}
-#endif
 
 namespace Tangram {
 

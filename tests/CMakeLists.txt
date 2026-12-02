@@ -48,10 +48,6 @@ set(TEST_SOURCES
   unit/yamlUtilTests.cpp
 )
 
-if(NOT TANGRAM_USE_FONTCONTEXT_STB)
-  set(TEST_SOURCES ${TEST_SOURCES} unit/lineWrapTests.cpp)
-endif()
-
 if(TANGRAM_BUNDLE_TESTS)
 
   set(EXECUTABLE_NAME tests.out)
