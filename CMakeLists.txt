@@ -67,6 +67,14 @@ else()
 endif()
 # Cache platform target.
 set(TANGRAM_PLATFORM ${TANGRAM_PLATFORM} CACHE INTERNAL "Tangram platform target" FORCE)
+# Build C++ without RTTI (no dynamic_cast or typeid in tangram); targets that need it (e.g. icucommon)
+#  turn it back on
+if(MSVC)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/GR->)
+else()
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
+endif()
+
 # Include the platform config file.
 include(${TANGRAM_PLATFORM_CONFIG_FILE})
 

@@ -259,11 +259,13 @@ bool Scene::load() {
     /// These indices are used for style geometry lookup in tiles
     for(uint32_t i = 0; i < m_styles.size(); i++) {
         m_styles[i]->setID(i);
-        if (auto pointStyle = dynamic_cast<PointStyle*>(m_styles[i].get())) {
+        if (m_styles[i]->type() == StyleType::point) {
+            auto pointStyle = static_cast<PointStyle*>(m_styles[i].get());
             pointStyle->setTextures(m_textures.textures);
             pointStyle->setFontContext(*m_fontContext);
         }
-        if (auto textStyle = dynamic_cast<TextStyle*>(m_styles[i].get())) {
+        if (m_styles[i]->type() == StyleType::text) {
+            auto textStyle = static_cast<TextStyle*>(m_styles[i].get());
             textStyle->setFontContext(*m_fontContext);
         }
     }

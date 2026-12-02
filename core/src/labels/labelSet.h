@@ -20,6 +20,8 @@ public:
 
     size_t bufferSize() const override { return 0; }
 
+    LabelSet* asLabelSet() override { return this; }
+
     void setLabels(std::vector<std::unique_ptr<Label>>& _labels);
 
     void reset();

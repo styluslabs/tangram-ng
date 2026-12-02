@@ -126,8 +126,7 @@ void TileSource::addRasterSource(std::shared_ptr<TileSource> _rasterSource) {
         LOGE("No raster source");
         return;
     }
-    auto rasterSource = dynamic_cast<RasterSource*>(_rasterSource.get());
-    if (!rasterSource) {
+    if (!_rasterSource->isRaster()) {
         LOGE("Not a raster source: %s", _rasterSource->name().c_str());
         return;
     }
@@ -141,7 +140,7 @@ void TileSource::addRasterSource(std::shared_ptr<TileSource> _rasterSource) {
         m_zoomOptions.maxDisplayZoom = rasterMaxDisplayZoom;
     }
 
-    m_rasterSources.push_back(rasterSource);
+    m_rasterSources.push_back(static_cast<RasterSource*>(_rasterSource.get()));
 }
 
 }

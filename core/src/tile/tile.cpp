@@ -52,7 +52,7 @@ void Tile::update(const View& _view, float _dt) {
 void Tile::resetState() {
     for (auto& entry : m_geometry) {
         if (!entry) { continue; }
-        auto labelSet = dynamic_cast<LabelSet*>(entry.get());
+        auto labelSet = entry->asLabelSet();
         if (!labelSet) { continue; }
         labelSet->reset();
     }

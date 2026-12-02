@@ -189,7 +189,7 @@ void LabelManager::updateLabels(const ViewState& _viewState, float _dt, const Sc
     for (const auto& tile : _tiles) {
         for (const auto& style : _styles) {
             const auto& mesh = tile->getMesh(*style);
-            auto labels = dynamic_cast<const LabelSet*>(mesh.get());
+            auto labels = mesh ? mesh->asLabelSet() : nullptr;
             if (!labels) { continue; }
 
             processLabelUpdate(_viewState, labels, style.get(), tile.get(), nullptr,
@@ -214,7 +214,7 @@ void LabelManager::updateLabels(const ViewState& _viewState, float _dt, const Sc
 
         Style* style = getStyleById(_scene, marker->styleId());
         const auto& mesh = marker->mesh();
-        auto labels = dynamic_cast<const LabelSet*>(mesh);
+        auto labels = mesh ? mesh->asLabelSet() : nullptr;
         if (!style || !labels) { continue; }
 
         processLabelUpdate(_viewState, labels, style, nullptr, marker.get(),
@@ -236,10 +236,12 @@ void LabelManager::skipTransitions(const std::vector<const Style*>& _styles, Til
 
     for (const auto& style : _styles) {
 
-        auto* mesh0 = dynamic_cast<const LabelSet*>(_tile.getMesh(*style).get());
+        const auto& tileMesh0 = _tile.getMesh(*style);
+        auto* mesh0 = tileMesh0 ? tileMesh0->asLabelSet() : nullptr;
         if (!mesh0) { continue; }
 
-        auto* mesh1 = dynamic_cast<const LabelSet*>(_proxy.getMesh(*style).get());
+        const auto& tileMesh1 = _proxy.getMesh(*style);
+        auto* mesh1 = tileMesh1 ? tileMesh1->asLabelSet() : nullptr;
         if (!mesh1) { continue; }
 
         for (auto& l0 : mesh0->getLabels()) {
@@ -286,8 +288,7 @@ void LabelManager::skipTransitions(const Scene& _scene, const std::vector<std::s
     std::vector<const Style*> styles;
 
     for (const auto& style : _scene.styles()) {
-        if (dynamic_cast<const TextStyle*>(style.get()) ||
-            dynamic_cast<const PointStyle*>(style.get())) {
+        if (style->type() == StyleType::text || style->type() == StyleType::point) {
             styles.push_back(style.get());
         }
     }
@@ -652,7 +653,7 @@ void LabelManager::updateLabelSet(const View& _view, float _dt, const Scene& _sc
             if (alt->altMeshAdded) { continue; }  // already shown
             alt->altMeshAdded = true;
             Style* style = getStyleById(_scene, alt->styleId());
-            auto labels = dynamic_cast<const LabelSet*>(alt->mesh());
+            auto labels = alt->mesh() ? alt->mesh()->asLabelSet() : nullptr;
             if (!style || !labels) { continue; }
             for (auto& label : labels->getLabels()) {
                 if (label->canOcclude()) {

@@ -65,12 +65,17 @@ enum class RasterType : uint8_t {
     custom
 };
 
+class LabelSet;
+
 struct StyledMesh {
     virtual bool draw(RenderState& rs, ShaderProgram& _shader, bool _useVao = true) = 0;
     virtual size_t bufferSize() const = 0;
     // for stats (0 if not applicable)
     virtual size_t numVertices() const { return 0; }
     virtual size_t numIndices() const { return 0; }
+    // checked downcast (we build without RTTI)
+    virtual LabelSet* asLabelSet() { return nullptr; }
+    const LabelSet* asLabelSet() const { return const_cast<StyledMesh*>(this)->asLabelSet(); }
 
     virtual ~StyledMesh() {}
 };
@@ -220,7 +225,7 @@ public:
 
     virtual ~Style();
 
-    StyleType type() { return m_type; }
+    StyleType type() const { return m_type; }
 
     static bool compare(std::unique_ptr<Style>& a, std::unique_ptr<Style>& b) {
 

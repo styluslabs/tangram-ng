@@ -30,7 +30,7 @@ android {
                  '-pedantic',
                  '-fPIC',
                  '-fexceptions',
-                 '-frtti',
+                 '-fno-rtti',
                  // linker
                  '-Wl,--exclude-libs,ALL', // dont export static lib symbols
                  //warnings

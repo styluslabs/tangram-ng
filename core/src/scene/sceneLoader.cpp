@@ -993,7 +993,8 @@ void SceneLoader::loadStyleProps(const Node& _styleNode, Style& _style, SceneTex
     }
 
     if (const Node& dashNode = _styleNode["dash"]) {
-        if (auto polylineStyle = dynamic_cast<PolylineStyle*>(&_style)) {
+        if (_style.type() == StyleType::polyline) {
+            auto polylineStyle = static_cast<PolylineStyle*>(&_style);
             if (dashNode.IsSequence()) {
                 std::vector<float> dashValues;
                 dashValues.reserve(dashNode.size());
@@ -1010,7 +1011,8 @@ void SceneLoader::loadStyleProps(const Node& _styleNode, Style& _style, SceneTex
     }
 
     if (const Node& dashBackgroundColor = _styleNode["dash_background_color"]) {
-        if (auto polylineStyle = dynamic_cast<PolylineStyle*>(&_style)) {
+        if (_style.type() == StyleType::polyline) {
+            auto polylineStyle = static_cast<PolylineStyle*>(&_style);
             glm::vec4 backgroundColor = YamlUtil::getColorAsVec4(dashBackgroundColor);
             polylineStyle->setDashBackgroundColor(backgroundColor);
         }
@@ -1030,7 +1032,8 @@ void SceneLoader::loadStyleProps(const Node& _styleNode, Style& _style, SceneTex
     }
 
     if (const Node& textureNode = _styleNode["texture"]) {
-        if (auto pointStyle = dynamic_cast<PointStyle*>(&_style)) {
+        if (_style.type() == StyleType::point) {
+            auto pointStyle = static_cast<PointStyle*>(&_style);
             const std::string& textureName = textureNode.Scalar();
             auto styleTexture = _textures.get(textureName);
             if (styleTexture) {
@@ -1038,7 +1041,8 @@ void SceneLoader::loadStyleProps(const Node& _styleNode, Style& _style, SceneTex
             } else {
                 LOGW("Undefined texture name %s", textureName.c_str());
             }
-        } else if (auto polylineStyle = dynamic_cast<PolylineStyle*>(&_style)) {
+        } else if (_style.type() == StyleType::polyline) {
+            auto polylineStyle = static_cast<PolylineStyle*>(&_style);
             const std::string& textureName = textureNode.Scalar();
             auto texture = _textures.get(textureName);
             if (texture) {
