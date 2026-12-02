@@ -242,12 +242,8 @@ target_link_libraries(tangram-core
   miniz
 )
 
-if(TANGRAM_USE_FONTCONTEXT_STB)
-  target_compile_definitions(tangram-core PRIVATE FONTCONTEXT_STB=1)
-  target_include_directories(tangram-core PRIVATE ../platforms/common/fontstash)
-else()
-  target_link_libraries(tangram-core PRIVATE alfons)
-endif()
+# text uses harfbuzz + ICU + freetype via alfons; the fontstash backend (FONTCONTEXT_STB) is only for the make build
+target_link_libraries(tangram-core PRIVATE alfons)
 
 # Add JavaScript implementation.
 if(TANGRAM_JSCORE_ENABLED)

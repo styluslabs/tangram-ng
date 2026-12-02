@@ -3,9 +3,6 @@
 #define NANOSVGRAST_IMPLEMENTATION
 #include "nanosvg/nanosvgrast.h"
 
-#define FONTSTASH_IMPLEMENTATION
-#include "fontstash/fontstash.h"
-
 #include "scene/styleContext.h"
 #include "gl/texture.h"
 
@@ -19,8 +16,6 @@ void TANGRAM_WakeEventLoop() {}
 #endif
 
 namespace Tangram {
-
-FONScontext* userCreateFontstash(FONSparams* params, int atlasFontPx) { return fonsCreateInternal(params); }
 
 NativeStyleFn userGetStyleFunction(Scene& scene, const std::string& jsSource) { return {}; }
 

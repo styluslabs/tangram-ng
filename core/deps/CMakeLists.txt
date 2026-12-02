@@ -40,8 +40,6 @@ target_include_directories(miniz
   ${CMAKE_CURRENT_SOURCE_DIR}/miniz)
 
 
-if(NOT TANGRAM_USE_FONTCONTEXT_STB)
-
 # harfbuzz-icu-freetype, its freetype, and alfons declare cmake_minimum_required < 3.5, which CMake 4 rejects
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
@@ -79,8 +77,6 @@ if(MSVC)
   target_compile_options(alfons PUBLIC "/W1")
 endif()
 unset(CMAKE_POLICY_VERSION_MINIMUM)
-
-endif()
 
 
 if (TANGRAM_MBTILES_DATASOURCE)

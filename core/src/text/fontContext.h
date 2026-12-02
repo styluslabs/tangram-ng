@@ -16,7 +16,8 @@ namespace Tangram {
 class Platform;
 
 // Glyph atlas management and text layout.  Two backends, selected at compile time in fontContext.cpp:
-//  fontstash + stb_truetype (FONTCONTEXT_STB, default) or harfbuzz + ICU + freetype via alfons (CMake only)
+//  fontstash (FONTCONTEXT_STB; make build only, fontstash.h from nanovgXC) or harfbuzz + ICU + freetype
+//  via alfons (CMake build)
 class FontContext {
 
 public:
