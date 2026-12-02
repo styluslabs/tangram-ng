@@ -186,6 +186,8 @@ add_library(tangram-core
   src/util/mapProjection.cpp
   src/util/stbImage.cpp
   src/util/url.cpp
+  src/util/wuffs.h
+  src/util/wuffs.c
   src/util/util.cpp
   src/util/yamlPath.h
   src/util/yamlPath.cpp

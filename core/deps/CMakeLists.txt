@@ -42,6 +42,9 @@ target_include_directories(miniz
 
 if(NOT TANGRAM_USE_FONTCONTEXT_STB)
 
+# harfbuzz-icu-freetype, its freetype, and alfons declare cmake_minimum_required < 3.5, which CMake 4 rejects
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
 ## Harfbuzz - ICU-Common - Freetype2 ##
 #######################################
 if(NOT TANGRAM_USE_SYSTEM_FONT_LIBS)
@@ -75,6 +78,7 @@ if(MSVC)
   # Use a lower warning level on MSVC because -Wall produces excessive output.
   target_compile_options(alfons PUBLIC "/W1")
 endif()
+unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 endif()
 
