@@ -85,6 +85,7 @@ MODULE_SOURCES = \
   src/util/inputHandler.cpp           \
   src/util/jobQueue.cpp               \
   src/util/json.cpp                   \
+  src/util/lerc1.cpp                  \
   src/util/mapProjection.cpp          \
   src/util/skyManager.cpp             \
   src/util/stbImage.cpp               \

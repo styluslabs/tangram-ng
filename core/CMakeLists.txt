@@ -180,6 +180,8 @@ add_library(tangram-core
   src/util/jobQueue.cpp
   src/util/json.h
   src/util/json.cpp
+  src/util/lerc1.h
+  src/util/lerc1.cpp
   src/util/mapProjection.h
   src/util/mapProjection.cpp
   src/util/stbImage.cpp
@@ -224,7 +226,6 @@ target_include_directories(tangram-core
   deps/miniz
   deps/geojson-vt-cpp/include
   deps/double-conversion/include
-  deps/lerc/src/LercLib
 )
 
 if (WIN32)
@@ -239,7 +240,6 @@ target_link_libraries(tangram-core
   gaml
   double-conversion
   miniz
-  Lerc
 )
 
 if(TANGRAM_USE_FONTCONTEXT_STB)

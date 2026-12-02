@@ -20,7 +20,6 @@
 #endif // WUFFS
 
 #define TANGRAM_TIFF_SUPPORT
-#define TANGRAM_LERC_SUPPORT
 
 #ifdef TANGRAM_TIFF_SUPPORT
 #define TINY_DNG_LOADER_IMPLEMENTATION
@@ -32,9 +31,9 @@
 #include "tinydng/tiny_dng_loader.h"
 #endif
 
-#ifdef TANGRAM_LERC_SUPPORT
-#include "Lerc.h"
-#endif
+#include "util/lerc1.h"
+#include <algorithm>
+#include <vector>
 
 namespace Tangram {
 
@@ -114,87 +113,27 @@ uint8_t* loadImage(const uint8_t* data, size_t length, int* width, int* height, 
 #endif
     }
 
-    if (length > 10 && (memcmp(data, "Lerc2 ", 6) == 0 || memcmp(data, "CntZImage ", 10) == 0)) {
-#ifdef TANGRAM_LERC_SUPPORT
-        USING_NAMESPACE_LERC
-
-        ErrCode err = ErrCode::Ok;
-        Lerc::LercInfo info;
-        constexpr size_t lerc1hdr = 10 + 4 * sizeof(int) + 1 * sizeof(double);
-        if (data[0] == 'C' && length > lerc1hdr) {
-            info.RawInit();  // zero out
-            // cut and paste from Lerc::GetLercInfo() since that fn reads and discards the entire image to
-            //  get min,max values and check for additional bands (which we don't support anyway)
-            auto* ptr = data + 10 + 2 * sizeof(int);
-            memcpy(&info.nRows, ptr, sizeof(int));  ptr += sizeof(int);
-            memcpy(&info.nCols, ptr, sizeof(int));  ptr += sizeof(int);
-            memcpy(&info.maxZError, ptr, sizeof(double));  //ptr += sizeof(double);
-            info.dt = Lerc::DT_Float;
-            info.nDepth = 1;
-            info.nBands = 1;
-            // assume mask is present so Decode() doesn't fail
-            info.nMasks = 1;
-        } else {
-            err = Lerc::GetLercInfo(data, length, info);
-            if (err != ErrCode::Ok) {
-                LOGE("Error getting LERC image info: %d", err);
-                return nullptr;
-            }
-        }
-
-        GLint fmt = 0;
-        int bpp = info.nDepth;
-        if (info.nBands > 1) { // unsupported
-        } else if (info.dt == Lerc::DT_Byte || Lerc::DT_Char) {
-            if (info.nDepth == 1) { fmt = GL_R8; }
-            else if (info.nDepth == 3) { fmt = GL_RGB8; }
-            else if (info.nDepth == 4) { fmt = GL_RGBA8; }
-        } else if (info.dt == Lerc::DT_Float && info.nDepth == 1) {
-            fmt = GL_R32F;
-            bpp = sizeof(float);
-        }
-
-        if (!fmt) {
-            LOGE("Unsupported LERC image: data type %d, depth %d, bands %d", info.dt, info.nDepth, info.nBands);
+    if (isLerc1(data, length)) {
+        int w = 0, h = 0;
+        std::vector<float> pixels;
+        if (!decodeLerc1(data, length, pixels, w, h)) {
+            LOGE("Error decoding LERC1 image");
             return nullptr;
         }
-
-        int w = info.nCols, h = info.nRows;
-        //std::unique_ptr<uint8_t, malloc_deleter> pixels((uint8_t*)std::malloc(w * h * bpp));
-        std::vector<uint8_t> pixels(w * h * bpp, 0);
-
-        // Lerc::Decode requires mask output if masks present, but we ignore for now
-        std::vector<Byte> masks(info.nMasks * w * h, 0);
-        Byte* pMasks = info.nMasks > 0 ? masks.data() : nullptr;
-
-        if (info.dt == Lerc::DT_Float) {
-            float* fp = (float*)pixels.data();
-            err = Lerc::DecodeTempl(fp, data, length, info.nDepth, w, h,
-                                    info.nBands, info.nMasks, pMasks, nullptr, nullptr);
-            // Tile of all zeros (very small compressed) may be returned instead of 404 - which is actually
-            //  helpful since it is deduped in cache and saves us from repeating request for missing tile
-            if (err == ErrCode::Ok && std::all_of(fp, fp + w*h, [](float x){ return x == 0.f; })) {
-                //LOGD("Discarding all zero LERC tile.");
-                return nullptr;
-            }
-        } else {
-            err = Lerc::DecodeTempl(pixels.data(), data, length, info.nDepth, w, h,
-                              info.nBands, info.nMasks, pMasks, nullptr, nullptr);
-        }
-
-        if (err != ErrCode::Ok) {
-            LOGE("Lerc::Decode() failed with error %d", err);
+        // Tile of all zeros (very small compressed) may be returned instead of 404 - which is actually
+        //  helpful since it is deduped in cache and saves us from repeating request for missing tile
+        if (std::all_of(pixels.begin(), pixels.end(), [](float x){ return x == 0.f; })) {
             return nullptr;
         }
-
         *width = w;
         *height = h;
-        *pixelfmt = fmt;
-        return flipImage(pixels.data(), w, h, bpp);
-#else
-        LOGE("LERC support disabled - recompile with TANGRAM_LERC_SUPPORT defined.");
+        *pixelfmt = GL_R32F;
+        return flipImage(reinterpret_cast<const uint8_t*>(pixels.data()), w, h, sizeof(float));
+    }
+
+    if (length > 6 && memcmp(data, "Lerc2 ", 6) == 0) {
+        LOGE("LERC2 images are not supported");
         return nullptr;
-#endif
     }
 
     int channelsInFile = 0;
