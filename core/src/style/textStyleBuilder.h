@@ -54,6 +54,11 @@ public:
     void addCurvedTextLabels(const Line& _feature, const TextStyle::Parameters& _params,
                              const LabelAttributes& _attributes, const DrawRule& _rule);
 
+    // add a single curved label along _line (z = 0), centered at _line[_anchor]
+    void addCurvedLabel(std::vector<glm::vec3>&& _line, size_t _anchor, float _prio,
+                        const TextStyle::Parameters& _params, const LabelAttributes& _attributes,
+                        const DrawRule& _rule);
+
     bool handleBoundaryLabel(const Feature& _feat, const DrawRule& _rule,
                              const TextStyle::Parameters& _params);
 

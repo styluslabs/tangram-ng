@@ -553,24 +553,30 @@ void TextStyleBuilder::addCurvedTextLabels(const Line& _line, const TextStyle::P
         // NB: Just some heuristic to prefer longer and less curvy parts..
         float prio = (1.f + range.sumAngle) / length;
 
-        uint32_t selectionColor = 0;
-        if (_params.interactive) {
-            selectionColor = _rule.featureSelection->nextColorIdentifier();
-        }
-
-        m_labels.emplace_back(new CurvedLabel(l, _params.labelOptions, prio,
-                                               {_attributes.fill,
-                                                       _attributes.stroke,
-                                                       _attributes.fontScale,
-                                                       selectionColor},
-                                               {_attributes.width, _attributes.height},
-                                               *m_textLabels, _attributes.textRanges,
-                                               TextLabelProperty::Align::center,
-                                               anchor));
-#ifdef TANGRAM_LABEL_TEXT
-        m_labels.back()->debugTag = _params.text;
-#endif
+        addCurvedLabel(std::move(l), anchor, prio, _params, _attributes, _rule);
     }
+}
+
+void TextStyleBuilder::addCurvedLabel(std::vector<glm::vec3>&& _line, size_t _anchor, float _prio,
+                                      const TextStyle::Parameters& _params, const LabelAttributes& _attributes,
+                                      const DrawRule& _rule) {
+    uint32_t selectionColor = 0;
+    if (_params.interactive) {
+        selectionColor = _rule.featureSelection->nextColorIdentifier();
+    }
+
+    m_labels.emplace_back(new CurvedLabel(std::move(_line), _params.labelOptions, _prio,
+                                          {_attributes.fill,
+                                                  _attributes.stroke,
+                                                  _attributes.fontScale,
+                                                  selectionColor},
+                                          {_attributes.width, _attributes.height},
+                                          *m_textLabels, _attributes.textRanges,
+                                          TextLabelProperty::Align::center,
+                                          _anchor));
+#ifdef TANGRAM_LABEL_TEXT
+    m_labels.back()->debugTag = _params.text;
+#endif
 }
 
 void TextStyleBuilder::addLineTextLabels(const Feature& _feat, const TextStyle::Parameters& _params,

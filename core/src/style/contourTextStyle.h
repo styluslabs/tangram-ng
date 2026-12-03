@@ -31,6 +31,7 @@ public:
 
     bool m_metricUnits = true;
     bool m_terrain3d = false;
+    float m_bathyScale = 1.0f;
 };
 #endif
 
