@@ -161,7 +161,7 @@ include $(ADD_MODULE)
 #  by distclean
 GENERATED += $(SHADER_HDRS:%=$(MODULE_BASE)/%)
 
-$(OBJDIR)/$(MODULE_BASE)/src/text/fontContext.$(OBJEXT): INC_PRIVATE := $(MODULE_BASE)/../../$(STYLUSLABS_DEPS)/nanovgXC/src
+$(OBJDIR)/$(MODULE_BASE)/src/text/fontContext.$(OBJEXT): INC_PRIVATE := $(MODULE_BASE)/../../deps/nanovgXC/src
 
 # dependencies
 
