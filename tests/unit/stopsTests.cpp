@@ -3,7 +3,11 @@
 #include "gaml/src/yaml.h"
 #include "scene/stops.h"
 #include "util/mapProjection.h"
-#include "glm/gtc/epsilon.hpp"
+#include "util/glm.h"
+#include <cmath>
+
+// component-wise |a - b| < eps, like glm::all(glm::epsilonEqual(...)), which the linalg build doesn't provide
+static bool vec2Near(glm::vec2 a, glm::vec2 b, float eps) { return std::abs(a.x - b.x) < eps && std::abs(a.y - b.y) < eps; }
 
 using namespace Tangram;
 
@@ -288,16 +292,16 @@ TEST_CASE("Stops using `%` for StyleParam::size", "[Stops][YAML]") {
     REQUIRE(stops.frames.size() == 3);
 
     auto val = stops.evalSize(0, CSS_SIZE);
-    REQUIRE(glm::all(glm::epsilonEqual(val, glm::vec2(5.f, 10.f), EPSILON)));
+    REQUIRE(vec2Near(val, glm::vec2(5.f, 10.f), EPSILON));
 
     auto nanValue = stops.evalSize(0, glm::vec2(NAN));
     REQUIRE((std::isnan(nanValue.x) || std::isnan(nanValue.y)));
 
     val = stops.evalSize(10, CSS_SIZE);
-    REQUIRE(glm::all(glm::epsilonEqual(val, glm::vec2(7.f, 8.f), EPSILON)));
+    REQUIRE(vec2Near(val, glm::vec2(7.f, 8.f), EPSILON));
 
     val = stops.evalSize(18, CSS_SIZE);
-    REQUIRE(glm::all(glm::epsilonEqual(val, glm::vec2(10.f, 20.f), EPSILON)));
+    REQUIRE(vec2Near(val, glm::vec2(10.f, 20.f), EPSILON));
 }
 
 TEST_CASE("Stops using auto and `%` for StyleParam::size", "[Stops][YAML]") {
@@ -315,13 +319,13 @@ TEST_CASE("Stops using auto and `%` for StyleParam::size", "[Stops][YAML]") {
     REQUIRE(stops.frames.size() == 2);
 
     auto val = stops.evalSize(0, CSS_SIZE);
-    REQUIRE(glm::all(glm::epsilonEqual(val, glm::vec2(40.f, 20.f), EPSILON)));
+    REQUIRE(vec2Near(val, glm::vec2(40.f, 20.f), EPSILON));
 
     auto nanValue = stops.evalSize(0, glm::vec2(NAN));
     REQUIRE((std::isnan(nanValue.x) || std::isnan(nanValue.y)));
 
     val = stops.evalSize(18, CSS_SIZE);
-    REQUIRE(glm::all(glm::epsilonEqual(val, glm::vec2(30.f, 15.f), EPSILON)));
+    REQUIRE(vec2Near(val, glm::vec2(30.f, 15.f), EPSILON));
 }
 
 TEST_CASE("Stops using `%` and auto for StyleParam::size", "[Stops][YAML]") {
@@ -339,11 +343,11 @@ TEST_CASE("Stops using `%` and auto for StyleParam::size", "[Stops][YAML]") {
     REQUIRE(stops.frames.size() == 2);
 
     auto val = stops.evalSize(0, CSS_SIZE);
-    REQUIRE(glm::all(glm::epsilonEqual(val, glm::vec2(30.f, 15.f), EPSILON)));
+    REQUIRE(vec2Near(val, glm::vec2(30.f, 15.f), EPSILON));
 
     auto nanValue = stops.evalSize(0, glm::vec2(NAN));
     REQUIRE((std::isnan(nanValue.x) || std::isnan(nanValue.y)));
 
     val = stops.evalSize(18, CSS_SIZE);
-    REQUIRE(glm::all(glm::epsilonEqual(val, glm::vec2(40.f, 20.f), EPSILON)));
+    REQUIRE(vec2Near(val, glm::vec2(40.f, 20.f), EPSILON));
 }

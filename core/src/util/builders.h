@@ -2,7 +2,7 @@
 
 #include "data/tileData.h"
 
-#include "glm/vec3.hpp"
+#include "util/glm.h"
 #include "earcut.hpp"
 #include <functional>
 #include <vector>

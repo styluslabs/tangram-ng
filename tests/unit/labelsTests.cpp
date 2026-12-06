@@ -28,7 +28,7 @@ std::unique_ptr<TextLabel> makeLabel(glm::vec2 _transform, Label::Type _type, st
     options.anchors.anchor[0] = LabelProperty::Anchor::center;
     options.anchors.count = 1;
 
-    return std::unique_ptr<TextLabel>(new TextLabel({{glm::vec3(_transform, 0)}}, _type, options,
+    return std::unique_ptr<TextLabel>(new TextLabel({{_transform}}, _type, options,
                                                     {}, {10, 10}, dummy, {},
                                                     TextLabelProperty::Align::none));
 }
@@ -47,7 +47,7 @@ TextLabel makeLabelWithAnchorFallbacks(glm::vec2 _transform, glm::vec2 _offset =
 
     TextRange textRanges;
 
-    return TextLabel({{glm::vec3(_transform, 0)}}, Label::Type::point, options,
+    return TextLabel({{_transform}}, Label::Type::point, options,
             {}, {10, 10}, dummy, textRanges, TextLabelProperty::Align::none);
 }
 
@@ -136,7 +136,7 @@ TextLabel makePointLabel(glm::vec2 _transform, std::vector<LabelProperty::Anchor
     options.radialOffset = _radialOffset;
     for (size_t ii = 0; ii < _anchors.size(); ++ii) { options.anchors.anchor[ii] = _anchors[ii]; }
     options.anchors.count = _anchors.size();
-    return TextLabel({{glm::vec3(_transform, 0)}}, Label::Type::point, options,
+    return TextLabel({{_transform}}, Label::Type::point, options,
             {}, {10, 10}, dummy, {}, TextLabelProperty::Align::none);
 }
 

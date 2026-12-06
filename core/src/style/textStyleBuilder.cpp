@@ -17,7 +17,7 @@
 #include "util/lineSampler.h"
 #include "view/view.h"
 
-#include <glm/gtx/norm.hpp>
+#include "util/glm.h"
 #include <algorithm>
 #include <cmath>
 #include <locale>

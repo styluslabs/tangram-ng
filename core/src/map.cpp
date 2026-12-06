@@ -462,7 +462,7 @@ CameraEase Map::Impl::getCameraEase(const CameraPosition& _camera) {
     else if (dLongitude < -180.0) { llEnd.longitude += 360.0; }
 
     auto target = MapProjection::lngLatToProjectedMeters(llEnd);
-    e.start.pos = view.getPosition();
+    e.start.pos = glm::dvec2(view.getPosition());
     if (e.end.zoom != e.start.zoom) { view.setBaseZoom(e.end.zoom); }
     if (e.end.rotation != e.start.rotation) { view.setYaw(e.end.rotation); }
     if (e.end.tilt != e.start.tilt) { view.setPitch(e.end.tilt); }

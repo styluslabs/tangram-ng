@@ -8,8 +8,7 @@
 #include "style/style.h"
 #include "view/view.h"
 
-#include "glm/gtc/matrix_transform.hpp"
-#include "glm/gtx/transform.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 
@@ -109,7 +108,7 @@ void Marker::update(float dt, const View& view) {
     m_modelMatrix[3][0] = float(relativeMeters.x);
     m_modelMatrix[3][1] = float(relativeMeters.y);
 
-    m_modelViewProjectionMatrix = view.getViewProjectionMatrix() * m_modelMatrix;
+    m_modelViewProjectionMatrix = glm::matmul(view.getViewProjectionMatrix(), m_modelMatrix);
 }
 
 void Marker::setVisible(bool visible) {

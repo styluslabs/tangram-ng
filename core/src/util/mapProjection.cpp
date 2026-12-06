@@ -2,6 +2,12 @@
 
 namespace Tangram {
 
+// out-of-line definitions, needed in C++14 if ODR-used, e.g. bound to a const& (linalg's clamp, min, max)
+constexpr double MapProjection::EARTH_RADIUS_METERS;
+constexpr double MapProjection::EARTH_HALF_CIRCUMFERENCE_METERS;
+constexpr double MapProjection::EARTH_CIRCUMFERENCE_METERS;
+constexpr double MapProjection::MAX_LATITUDE_DEGREES;
+
 ProjectedMeters MapProjection::lngLatToProjectedMeters(LngLat lngLat) {
     ProjectedMeters meters;
     meters.x = lngLat.longitude * EARTH_HALF_CIRCUMFERENCE_METERS / 180.0;

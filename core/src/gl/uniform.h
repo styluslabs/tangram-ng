@@ -2,7 +2,7 @@
 
 #include "util/variant.h"
 #include "gl/texture.h"
-#include "glm/glm.hpp"
+#include "util/glm.h"
 
 #include <memory>
 #include <string>

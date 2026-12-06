@@ -3,7 +3,7 @@
 #include "gl/glError.h"
 #include "gl/renderState.h"
 #include "gl/vertexLayout.h"
-#include "glm/gtc/type_ptr.hpp"
+#include "util/glm.h"
 #include "scene/light.h"
 #include "log.h"
 #include "platform.h"

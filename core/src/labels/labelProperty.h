@@ -3,7 +3,7 @@
 #include "util/util.h"
 
 #include "aabb.h"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 #include <string>
 #include <array>
 
@@ -56,8 +56,8 @@ struct Anchors {
 
     isect2d::AABB<glm::vec2> extents(glm::vec2 size) {
 
-        glm::vec2 min{0};
-        glm::vec2 max{0};
+        glm::vec2 min(0.f);
+        glm::vec2 max(0.f);
 
         for (int i = 0; i < count; i++) {
             switch(anchor[i]) {

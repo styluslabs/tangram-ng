@@ -6,7 +6,7 @@
 #include "util/mapProjection.h"
 #include "view/view.h"
 
-#include "glm/gtc/matrix_transform.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 
@@ -19,7 +19,7 @@ Tile::Tile(TileID _id, const int32_t& _sourceId, const int32_t& _sourceGeneratio
     m_tileOrigin = MapProjection::tileSouthWestCorner(_id);
 
     // Init model matrix to size of tile
-    m_modelMatrix = glm::scale(glm::mat4(1.0), glm::vec3(m_scale));
+    m_modelMatrix = glm::scale(glm::identity<glm::mat4>(), glm::vec3(m_scale));
 }
 
 
@@ -46,7 +46,7 @@ void Tile::update(const View& _view, float _dt) {
     m_modelMatrix[3][0] = static_cast<float>(originRelativeMeters.x);
     m_modelMatrix[3][1] = static_cast<float>(originRelativeMeters.y);
 
-    m_mvp = _view.getViewProjectionMatrix() * m_modelMatrix;
+    m_mvp = glm::matmul(_view.getViewProjectionMatrix(), m_modelMatrix);
 }
 
 void Tile::resetState() {

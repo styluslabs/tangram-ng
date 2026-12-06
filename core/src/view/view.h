@@ -5,9 +5,7 @@
 #include "util/types.h"
 #include "view/viewConstraint.h"
 
-#include "glm/mat4x4.hpp"
-#include "glm/vec3.hpp"
-#include "glm/vec4.hpp"
+#include "util/glm.h"
 #include <functional>
 #include <map.h>
 #include <memory>

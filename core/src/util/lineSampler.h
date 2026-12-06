@@ -1,6 +1,6 @@
 #pragma once
 
-#include "glm/glm.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 

@@ -8,8 +8,7 @@ This openGL Material implementation follows from the WebGL version of Tangram
 
 #include "gl/uniform.h"
 
-#include "glm/vec3.hpp"
-#include "glm/vec4.hpp"
+#include "util/glm.h"
 #include <memory>
 #include <string>
 

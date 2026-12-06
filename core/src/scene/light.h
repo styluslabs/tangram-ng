@@ -2,7 +2,7 @@
 
 #include "gl/uniform.h"
 
-#include "glm/vec4.hpp"
+#include "util/glm.h"
 #include <map>
 #include <memory>
 #include <string>

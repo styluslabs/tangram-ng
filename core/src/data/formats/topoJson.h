@@ -4,7 +4,7 @@
 #include "util/json.h"
 #include "util/types.h"
 
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 #include <functional>
 #include <memory>
 

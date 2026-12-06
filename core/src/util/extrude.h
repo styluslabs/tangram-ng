@@ -2,7 +2,7 @@
 
 #include "data/properties.h"
 #include "scene/styleParam.h"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 
 namespace YAML {
     class Node;

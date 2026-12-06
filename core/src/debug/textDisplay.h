@@ -3,7 +3,7 @@
 #include "gl/texture.h"
 #include "gl/mesh.h"
 #include "gl/shaderProgram.h"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 #include "util/util.h"
 #include <string>
 #include <deque>

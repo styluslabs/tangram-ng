@@ -18,8 +18,7 @@
 #include "util/floatFormatter.h"
 #include "util/mapProjection.h"
 
-#include "glm/vec3.hpp"
-#include "glm/gtc/type_precision.hpp"
+#include "util/glm.h"
 
 #include "polyline_vs.h"
 #include "polyline_fs.h"
@@ -43,7 +42,7 @@ struct PolylineVertexNoUVs {
 
     PolylineVertexNoUVs(PolylineVertexNoUVs v, short order, glm::i16vec2 width, GLuint abgr, GLuint selection)
         : pos(glm::i16vec4{glm::i16vec3{v.pos}, order}),
-          extrude(glm::i16vec4{ v.extrude.x, v.extrude.y, width }),
+          extrude(glm::i16vec4{ v.extrude.x, v.extrude.y, width.x, width.y }),
           abgr(abgr),
           selection(selection) {}
 
@@ -546,7 +545,7 @@ void PolylineStyleBuilder<V>::addMesh(const Line& _line, const Parameters& _para
 
         auto vertexIt = fill.vertices.end() - nVertices;
 
-        glm::vec2 width = _params.stroke.width;
+        glm::i16vec2 width = _params.stroke.width;
         GLuint abgr = _params.stroke.color;
         short order = _params.stroke.height[1];
 

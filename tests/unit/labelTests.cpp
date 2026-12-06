@@ -7,8 +7,7 @@
 #include "style/textStyle.h"
 #include "view/view.h"
 
-#include "glm/mat4x4.hpp"
-#include "glm/gtc/matrix_transform.hpp"
+#include "util/glm.h"
 
 #define EPSILON 0.00001
 
@@ -36,7 +35,7 @@ TextLabel makeLabel(glm::vec2 _transform, Label::Type _type) {
 
     TextRange textRanges;
 
-    return TextLabel({{glm::vec3(_transform, 0)}}, _type, options,
+    return TextLabel({{_transform}}, _type, options,
             {}, {0, 0}, dummy, textRanges,
             TextLabelProperty::Align::none);
 }

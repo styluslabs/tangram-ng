@@ -4,8 +4,7 @@
 #include "scene/stops.h"
 #include "util/elevationManager.h"
 
-#include "glm/gtc/matrix_transform.hpp"
-#include "glm/gtx/rotate_vector.hpp"
+#include "util/glm.h"
 #include <cmath>
 
 #define MAX_LOD 6
@@ -313,7 +312,7 @@ bool View::update() {
 glm::dmat2 View::getBoundsRect() const {
     double hw = m_width * 0.5;
     double hh = m_height * 0.5;
-    return glm::dmat2(m_pos.x - hw, m_pos.y - hh, m_pos.x + hw, m_pos.y + hh);
+    return glm::dmat2(glm::dvec2(m_pos.x - hw, m_pos.y - hh), glm::dvec2(m_pos.x + hw, m_pos.y + hh));
 }
 
 void View::setPadding(EdgePadding padding) {
@@ -335,7 +334,7 @@ glm::dvec2 View::screenToGroundPlane(float _screenX, float _screenY, float _elev
     // following the technique described here: http://antongerdelan.net/opengl/raycasting.html
 
     glm::dvec4 target_clip = { 2. * _screenX / m_vpWidth - 1., 1. - 2. * _screenY / m_vpHeight, -1., 1. };
-    glm::dvec4 target_world = m_invViewProj * target_clip;
+    glm::dvec4 target_world = glm::dvec4(glm::matmul(m_invViewProj, glm::vec4(target_clip)));
     target_world /= target_world.w;
 
     glm::dvec4 origin_world;
@@ -345,7 +344,7 @@ glm::dvec2 View::screenToGroundPlane(float _screenX, float _screenY, float _elev
             break;
         case CameraType::isometric:
         case CameraType::flat:
-            origin_world = m_invViewProj * (target_clip * glm::dvec4(1, 1, 0, 1));
+            origin_world = glm::dvec4(glm::matmul(m_invViewProj, glm::vec4(target_clip * glm::dvec4(1, 1, 0, 1))));
             break;
     }
 
@@ -504,13 +503,13 @@ void View::updateMatrices() {
         shear[2][1] += m_obliqueAxis.y;
 
         // Remove the view from the shear matrix so we don't apply it two times
-        shear *= glm::inverse(m_view);
+        shear = glm::matmul(shear, glm::inverse(m_view));
 
         // Inject the shear in the projection matrix
-        m_proj *= shear;
+        m_proj = glm::matmul(m_proj, shear);
     }
 
-    m_viewProj = m_proj * m_view;
+    m_viewProj = glm::matmul(m_proj, m_view);
     m_invViewProj = glm::inverse(m_viewProj);
 
     // The matrix that transforms normals from world space to camera space is the transpose of the inverse of the view matrix,
@@ -574,7 +573,7 @@ LngLat View::screenPositionToLngLat(float x, float y, float* elevOut, bool* inte
             glm::dvec4(z*(2*x/m_vpWidth - 1), z*(1 - 2*y/m_vpHeight), -m_proj[2][2]*z + m_proj[3][2], z) :
             glm::dvec4(2*x/m_vpWidth - 1, 1 - 2*y/m_vpHeight, -m_proj[2][2]*z + m_proj[3][2], 1.0);
 
-        glm::dvec4 target_world = m_invViewProj * target_clip;
+        glm::dvec4 target_world = glm::dvec4(glm::matmul(m_invViewProj, glm::vec4(target_clip)));
         dpos = glm::dvec2(target_world);
         if (intersection) { *intersection = z > 0; }
         if (elevOut) { *elevOut = std::max(0.0, target_world.z); }

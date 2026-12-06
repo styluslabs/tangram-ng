@@ -6,7 +6,7 @@
 #include "util/geom.h"
 #include "util/mapProjection.h"
 
-#include "glm/glm.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "glm/glm.hpp"
+#include "util/glm.h"  // tangram-es/core/src/util/glm.h
 
 namespace isect2d {
 

@@ -3,7 +3,7 @@
 #include "gl/shaderProgram.h"
 #include "ambientLight_glsl.h"
 
-#include "glm/gtx/string_cast.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 

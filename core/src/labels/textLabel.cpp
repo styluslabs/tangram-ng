@@ -11,7 +11,7 @@
 #include "util/elevationManager.h"
 #include "view/view.h"
 
-#include "glm/gtx/norm.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 
@@ -116,10 +116,10 @@ bool TextLabel::updateScreenTransform(const glm::mat4& _mvp, const ViewState& _v
             glm::vec3 p0 = m_coordinates[0];
             glm::vec3 p2 = m_coordinates[1];
 
-            glm::vec2 ap0 = worldToScreenSpace(_mvp, glm::vec4(p0, 1.0),
-                                               _viewState.viewportSize, clipped);
-            glm::vec2 ap2 = worldToScreenSpace(_mvp, glm::vec4(p2, 1.0),
-                                               _viewState.viewportSize, clipped);
+            glm::vec2 ap0 = glm::vec2(worldToScreenSpace(_mvp, glm::vec4(p0, 1.0),
+                                               _viewState.viewportSize, clipped));
+            glm::vec2 ap2 = glm::vec2(worldToScreenSpace(_mvp, glm::vec4(p2, 1.0),
+                                               _viewState.viewportSize, clipped));
 
             // check whether the label is behind the camera using the
             // perspective division factor
@@ -251,7 +251,7 @@ void TextLabel::addVerticesToMesh(ScreenTransform& _transform, const glm::vec2& 
 
         if (rotate) {
             for (int i = 0; i < 4; i++) {
-                vertexPosition[i] = sp + glm::i16vec2{rotate2d(quad.quad[i].pos, rotation)};
+                vertexPosition[i] = sp + glm::i16vec2{rotate2d(glm::vec2(quad.quad[i].pos), rotation)};
             }
         } else {
             for (int i = 0; i < 4; i++) {

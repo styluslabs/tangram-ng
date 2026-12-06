@@ -1,7 +1,6 @@
 #include "primitives.h"
 
-#include "glm/mat4x4.hpp"
-#include "glm/gtc/matrix_transform.hpp"
+#include "util/glm.h"
 #include "gl/glError.h"
 #include "gl/shaderProgram.h"
 #include "gl/vertexLayout.h"

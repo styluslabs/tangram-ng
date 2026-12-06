@@ -48,7 +48,7 @@ void SpotLight::setupProgram(RenderState& rs, const View& _view, ShaderProgram& 
 
     glm::vec3 direction = m_direction;
     if (m_origin == LightOrigin::world) {
-        direction = glm::normalize(_view.getNormalMatrix() * direction);
+        direction = glm::normalize(glm::matmul(_view.getNormalMatrix(), direction));
     }
 
     auto& u = static_cast<Uniforms&>(_uniforms);

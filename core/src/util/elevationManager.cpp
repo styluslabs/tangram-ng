@@ -250,7 +250,7 @@ void ElevationManager::renderTerrainDepth(RenderState& _rs, const View& _view,
     d.w = w;
     d.h = h;
     d.zoom = _view.getBaseZoom();
-    d.viewPos = _view.getPosition();
+    d.viewPos = glm::dvec2(_view.getPosition());
     d.viewProj = _view.getViewProjectionMatrix();
     if (int(d.depth.size()) != w * h)
       d.depth.resize(w * h, 0.0f);

@@ -35,7 +35,7 @@ void DirectionalLight::setupProgram(RenderState& rs, const View& _view, ShaderPr
 
     glm::vec3 direction = m_direction;
     if (m_origin == LightOrigin::world) {
-        direction = _view.getNormalMatrix() * direction;
+        direction = glm::matmul(_view.getNormalMatrix(), direction);
     }
 
     Light::setupProgram(rs, _view, _shader, _uniforms);

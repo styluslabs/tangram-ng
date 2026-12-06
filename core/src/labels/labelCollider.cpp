@@ -7,8 +7,7 @@
 #include "view/view.h" // ViewState
 #include "log.h"
 
-#include "glm/gtc/matrix_transform.hpp"
-#include "glm/gtx/norm.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 
@@ -131,7 +130,7 @@ void LabelCollider::process(TileID _tileID, float _tileInverseScale, float _tile
     }
 
     // Project tile to NDC (-1 to 1, y-up)
-    glm::mat4 mvp{1};
+    glm::mat4 mvp = glm::identity<glm::mat4>();
     mvp[0][0] = 1.0f;
     mvp[1][1] = -1.f;
     // Place tile centered

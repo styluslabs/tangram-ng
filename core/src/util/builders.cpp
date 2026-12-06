@@ -2,8 +2,7 @@
 
 #include "util/geom.h"
 #include "log.h"
-#include "glm/gtx/rotate_vector.hpp"
-#include "glm/gtx/norm.hpp"
+#include "util/glm.h"
 
 namespace mapbox { namespace util {
 template <>
@@ -148,7 +147,7 @@ void Builders::buildPolygonExtrusion(const Polygon& _polygon, float _minHeight, 
             glm::vec3 a(line[i], 0.f);
             glm::vec3 b(line[i+1], 0.f);
 
-            if (!_ctx.keepTileEdges && isOutsideTile(a, b)) {
+            if (!_ctx.keepTileEdges && isOutsideTile(glm::vec2(a), glm::vec2(b))) {
                 continue;
             }
             normalVector = glm::cross(upVector, b - a);

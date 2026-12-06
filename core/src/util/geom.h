@@ -1,8 +1,6 @@
 #pragma once
 
-#include "glm/vec2.hpp"
-#include "glm/vec4.hpp"
-#include "glm/mat4x4.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 
@@ -132,7 +130,7 @@ float mapRange01(float value, float inputMin, float inputMax);
 
 /// Computes the clip coordinates from position in world space and a model view matrix
 inline glm::vec4 worldToClipSpace(const glm::mat4& mvp, const glm::vec4& worldPosition) {
-    return mvp * worldPosition;
+    return glm::matmul(mvp, worldPosition);
 }
 
 /// Return true if the given clip space point is behind the camera plane.

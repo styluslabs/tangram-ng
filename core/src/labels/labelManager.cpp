@@ -20,10 +20,7 @@
 #include "view/view.h"
 #include "util/elevationManager.h"
 
-#include "glm/glm.hpp"
-#include "glm/gtc/matrix_transform.hpp"
-#include "glm/gtx/rotate_vector.hpp"
-#include "glm/gtx/norm.hpp"
+#include "util/glm.h"
 
 #include <cassert>
 
@@ -71,7 +68,7 @@ void LabelManager::processLabelUpdate(const ViewState& _viewState, const LabelSe
             auto relorigin = MapProjection::wrapProjectedMeters((origin + offset) - depthData.viewPos) - offset;
             modelMat[3][0] = float(relorigin.x);
             modelMat[3][1] = float(relorigin.y);
-            elevMVP = depthData.viewProj * modelMat;
+            elevMVP = glm::matmul(depthData.viewProj, modelMat);
             recalcPos = true;
         }
     }
@@ -111,7 +108,7 @@ void LabelManager::processLabelUpdate(const ViewState& _viewState, const LabelSe
 
         if (useElev) {
             // clamp to viewport to get reasonable behavior for labels entering and leaving screen
-            glm::vec2 xyclamped = glm::clamp(glm::vec2(screenCoord), {0,0}, screenBounds.max - 1.0f);
+            glm::vec2 xyclamped = glm::clamp(glm::vec2(screenCoord), glm::vec2(0.f), screenBounds.max - 1.0f);
             float labelz = 1/screenCoord.w;
             float zdn = _elevManager->getDepth({xyclamped.x, xyclamped.y+2});
             float zup = _elevManager->getDepth({xyclamped.x, xyclamped.y-2});
@@ -681,7 +678,7 @@ void LabelManager::updateLabelSet(const View& _view, float _dt, const Scene& _sc
         }
     }
     m_lastZoom = _viewState.zoom;
-    m_lastViewPos = _view.getPosition();
+    m_lastViewPos = glm::dvec2(_view.getPosition());
     m_lastViewProj = _view.getViewProjectionMatrix();
 }
 

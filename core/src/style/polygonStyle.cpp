@@ -12,9 +12,7 @@
 #include "util/color.h"
 #include "util/extrude.h"
 
-#include "glm/vec2.hpp"
-#include "glm/vec3.hpp"
-#include "glm/gtc/type_precision.hpp"
+#include "util/glm.h"
 #include <cmath>
 
 #include "polygon_fs.h"

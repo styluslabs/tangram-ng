@@ -116,7 +116,7 @@ void SelectionQuery::process(const View& _view, const FrameBuffer& _framebuffer,
             return;
         }
 
-        auto coordinate = label.second->coordToLngLat(label.first->modelCenter());
+        auto coordinate = label.second->coordToLngLat(glm::vec2(label.first->modelCenter()));
 
         LabelPickResult queryResult(label.first->renderType(), coordinate.wrapped(),
                                     FeaturePickResult(props, {{m_position.x, m_position.y}}));

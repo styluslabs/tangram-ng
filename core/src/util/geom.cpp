@@ -1,6 +1,6 @@
 #include "util/geom.h"
 
-#include "glm/gtx/norm.hpp"
+#include "util/glm.h"
 #include <cmath>
 #include <algorithm>
 

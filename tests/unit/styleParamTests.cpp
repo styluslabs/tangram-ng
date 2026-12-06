@@ -2,7 +2,7 @@
 
 #include "scene/styleParam.h"
 
-#include "glm/vec3.hpp"
+#include "util/glm.h"
 #include "gaml/src/yaml.h"
 
 using namespace Tangram;

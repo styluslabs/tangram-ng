@@ -3,8 +3,7 @@
 #include "labels/labelProperty.h"
 #include "util/variant.h"
 
-#include "glm/vec2.hpp"
-#include "glm/vec3.hpp"
+#include "util/glm.h"
 #include <initializer_list>
 #include <string>
 #include <vector>

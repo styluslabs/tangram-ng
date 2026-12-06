@@ -1018,10 +1018,10 @@ bool FontContext::layoutText(TextStyle::Parameters& _params, std::vector<GlyphQu
             _refs[it->atlas] = true;
             m_atlasRefCount[it->atlas] += 1;
         }
-        it->quad[0].pos -= offset;
-        it->quad[1].pos -= offset;
-        it->quad[2].pos -= offset;
-        it->quad[3].pos -= offset;
+        it->quad[0].pos -= glm::i16vec2(offset);
+        it->quad[1].pos -= glm::i16vec2(offset);
+        it->quad[2].pos -= glm::i16vec2(offset);
+        it->quad[3].pos -= glm::i16vec2(offset);
     }
     m_backend->clearUnusedAtlases();
     return true;

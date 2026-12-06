@@ -5,8 +5,7 @@
 #include "util/fastmap.h"
 #include "util/types.h"
 
-#include "glm/mat4x4.hpp"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 #include <map>
 #include <memory>
 #include <string>

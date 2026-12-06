@@ -5,7 +5,7 @@
 
 #include "js/JavaScriptFwd.h"
 #include "gaml/src/yaml.h"
-#include "glm/vec4.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 namespace YamlUtil {

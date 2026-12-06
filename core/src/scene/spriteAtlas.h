@@ -2,7 +2,7 @@
 
 #include "util/fastmap.h"
 
-#include "glm/glm.hpp"
+#include "util/glm.h"
 #include <map>
 #include <memory>
 

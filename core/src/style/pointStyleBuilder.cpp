@@ -246,7 +246,7 @@ void PointStyleBuilder::addLabel(const Point& _point, const glm::vec4& _quad, Te
                                                      *m_spriteLabels,
                                                      m_quads.size()));
 
-    glm::i16vec2 size = _params.size;
+    glm::i16vec2 size(_params.size);
 
     // Attribute will be normalized - scale to max short;
     glm::vec2 uvTR = glm::vec2{_quad.z, _quad.w} * SpriteVertex::texture_scale;
@@ -457,8 +457,7 @@ void PointStyleBuilder::labelPointsPlacing(const Line& _line, const glm::vec4& _
                     if (params.autoAngle) {
                         params.labelOptions.angle = angleBetween(p, q);
                     }
-                    glm::vec3 midpoint(0.5f * (p.x + q.x), 0.5f * (p.y + q.y), 0.0f);
-                    addLabel(midpoint, _uvsQuad, _texture, params, _rule);
+                    addLabel(0.5f * (p + q), _uvsQuad, _texture, params, _rule);
                 }
             }
             break;
@@ -607,7 +606,7 @@ bool PointStyleBuilder::addFeature(const Feature& _feat, const DrawRule& _rule) 
 
             for (size_t i = 0; i < iconsCount; i++) {
                 auto pLabel = static_cast<SpriteLabel*>(m_labels[iconsStart + i].get());
-                glm::vec2 p = pLabel->modelCenter();
+                glm::vec2 p(pLabel->modelCenter());
                 textStyleBuilder.addLabel(Label::Type::point, {{p, p}}, params, attrib, _rule);
 
                 bool definePriority = !_rule.contains(StyleParamKey::text_priority);

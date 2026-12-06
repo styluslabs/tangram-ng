@@ -264,7 +264,7 @@ void FrameInfo::draw(RenderState& rs, const View& _view, Map& _map) {
             debuginfos.push_back(fstring("avg frame render time:%.2fms", avgTimeRender));
             debuginfos.push_back(fstring("avg frame update time:%.2fms", avgTimeUpdate));
             debuginfos.push_back(fstring("pos: %f/%f", pos.x, pos.y));
-            auto center = MapProjection::projectedMetersToLngLat(pos);
+            auto center = MapProjection::projectedMetersToLngLat(glm::dvec2(pos));
             debuginfos.push_back(fstring("LngLat:%f,%f", center.longitude, center.latitude));
             debuginfos.push_back(fstring("tilt:%.2fdeg", _view.getPitch() * 57.3));
         }

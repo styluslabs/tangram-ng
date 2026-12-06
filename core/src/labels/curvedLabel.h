@@ -3,7 +3,7 @@
 #include "labels/label.h"
 #include "labels/textLabel.h"
 
-#include <glm/glm.hpp>
+#include "util/glm.h"
 
 namespace Tangram {
 

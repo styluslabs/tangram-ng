@@ -7,9 +7,7 @@
 #include "gl/vertexLayout.h"
 #include "gl/renderState.h"
 #include "gl/hardware.h"
-#include "glm/glm.hpp"
-#include "glm/gtc/matrix_transform.hpp"
-#include "glm/gtx/transform.hpp"
+#include "util/glm.h"
 #include <cstdarg>
 
 #define STB_EASY_FONT_IMPLEMENTATION
@@ -119,10 +117,10 @@ void TextDisplay::draw(RenderState& rs, const View& _view, const std::vector<std
     glm::vec4 margins = m_margins/textScale;
     float width = _view.getWidth()/_view.pixelScale()/textScale;
     float height = _view.getHeight()/_view.pixelScale()/textScale;
-    glm::mat4 mvp(2/width, 0.f, 0.f, 0.f,
-                  0.f, -2/height, 0.f, 0.f,
-                  0.f, 0.f, 1.f, 0.f,
-                  -1.f, 1.f, 0.f, 1.f);
+    glm::mat4 mvp(glm::vec4(2/width, 0.f, 0.f, 0.f),
+                  glm::vec4(0.f, -2/height, 0.f, 0.f),
+                  glm::vec4(0.f, 0.f, 1.f, 0.f),
+                  glm::vec4(-1.f, 1.f, 0.f, 1.f));
     m_shader->setUniformMatrix4f(rs, m_uOrthoProj, mvp);
 
     // Display Tangram info messages

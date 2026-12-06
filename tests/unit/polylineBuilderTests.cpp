@@ -1,7 +1,7 @@
 #include "catch.hpp"
 
 #include "util/builders.h"
-#include "glm/glm.hpp"
+#include "util/glm.h"
 
 #include <cmath>
 #include <cstdio>

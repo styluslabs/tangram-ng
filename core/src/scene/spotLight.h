@@ -2,7 +2,7 @@
 
 #include "scene/pointLight.h"
 
-#include "glm/vec3.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 

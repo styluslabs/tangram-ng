@@ -63,12 +63,13 @@ include $(ADD_MODULE)
 
 
 ## glm
-MODULE_BASE = $(MAKE_BASE)/glm
-
-MODULE_INC_PUBLIC = .
-MODULE_DEFS_PUBLIC = GLM_FORCE_CTOR_INIT
-
-include $(ADD_MODULE)
+# code includes core/src/util/glm.h, which provides glm from linalg.h via linalg/glm_linalg.h (default) or from
+#  glm itself (make LINALG=0), both found through $(MAKE_BASE) above; neither folder is on the include path, so glm
+#  can't be included w/o util/glm.h (which defines GLM_FORCE_CTOR_INIT)
+LINALG ?= 1
+ifneq ($(LINALG),0)
+  DEFS += TANGRAM_LINALG
+endif
 
 
 ## miniz

@@ -1,5 +1,5 @@
 #include "catch.hpp"
-#include "glm/glm.hpp"
+#include "util/glm.h"
 #include "util/mapProjection.h"
 
 using namespace Tangram;

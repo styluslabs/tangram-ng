@@ -6,9 +6,7 @@
 #include "util/types.h"
 #include "util/hash.h"
 
-#include "glm/vec2.hpp"
-#include "glm/vec3.hpp"
-#include "glm/mat4x4.hpp"
+#include "util/glm.h"
 #include <climits> // needed in aabb.h
 #include "aabb.h"
 #include "obb.h"

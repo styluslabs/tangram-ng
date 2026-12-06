@@ -9,7 +9,7 @@
 
 #include "duktape/duktape.h"
 #include "csscolorparser.hpp"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 
 namespace Tangram {
 

@@ -1,7 +1,6 @@
 #include "util/inputHandler.h"
 
-#include "glm/gtx/rotate_vector.hpp"
-#include "glm/vec2.hpp"
+#include "util/glm.h"
 #include <cmath>
 
 // Damping factor for translation; reciprocal of the decay period in seconds
@@ -69,7 +68,7 @@ glm::vec2 InputHandler::getTranslation(float _startX, float _startY, float _endX
     auto start = m_view.screenToGroundPlane(_startX, _startY, elev);
     auto end = m_view.screenToGroundPlane(_endX, _endY, elev);
 
-    glm::vec2 dr = start - end;
+    glm::vec2 dr(start - end);
 
     // prevent extreme panning when view is nearly horizontal
     if (m_view.getPitch() > 75.0*M_PI/180) {
@@ -84,7 +83,7 @@ glm::vec2 InputHandler::getTranslation(float _startX, float _startY, float _endX
 
 void InputHandler::handlePanGesture(float _startX, float _startY, float _endX, float _endY) {
     cancelFling();
-    m_view.translate(getTranslation(_startX, _startY, _endX, _endY));
+    m_view.translate(glm::dvec2(getTranslation(_startX, _startY, _endX, _endY)));
 }
 
 void InputHandler::handleFlingGesture(float _posX, float _posY, float _velocityX, float _velocityY) {
@@ -144,12 +143,12 @@ void InputHandler::handleRotateGesture(float _posX, float _posY, float _radians)
         float elev = 0;
         m_view.screenPositionToLngLat(_posX, _posY, &elev);
         // Get vector from center of rotation to view center
-        offset = m_view.screenToGroundPlane(_posX, _posY, elev);
+        offset = glm::vec2(m_view.screenToGroundPlane(_posX, _posY, elev));
     }
 
     // Rotate vector by gesture rotation and apply difference as translation
     glm::vec2 translation = offset - glm::rotate(offset, _radians);
-    m_view.translate(translation);
+    m_view.translate(glm::dvec2(translation));
 
     m_view.yaw(_radians);
 }
@@ -175,7 +174,7 @@ void InputHandler::handleShoveGesture(float _distance) {
         m_view.setBaseZoom(m_view.getBaseZoom() - std::log2(1 + dl/viewPos.z));
 
         float dpos = elev*(std::tan(pitch1) - std::tan(pitch0));
-        m_view.translate(glm::rotate(glm::vec2(0.f, dpos), m_view.getYaw()));
+        m_view.translate(glm::dvec2(glm::rotate(glm::vec2(0.f, dpos), m_view.getYaw())));
     }
 
     m_view.pitch(angle);

@@ -76,7 +76,7 @@ void PointLight::setupProgram(RenderState& rs, const View& _view, ShaderProgram&
     if (m_origin == LightOrigin::world || m_origin == LightOrigin::ground) {
         // Light position is a vector from the camera to the light in world space;
         // we can transform this vector into camera space the same way we would with normals
-        position = _view.getViewMatrix() * position;
+        position = glm::matmul(_view.getViewMatrix(), position);
     }
 
     auto& u = static_cast<Uniforms&>(_uniforms);

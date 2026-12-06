@@ -62,7 +62,7 @@ std::unique_ptr<StyledMesh> DebugTextStyleBuilder::build() {
     }
 
     DrawRule rule({"", 0, {}}, "", 0);
-    addLabel(Label::Type::debug, {{ glm::vec3(0.5f, 0.5f, 0.f) }}, params, attrib, rule);
+    addLabel(Label::Type::debug, {{ glm::vec2(0.5f, 0.5f) }}, params, attrib, rule);
 
     m_textLabels->setLabels(m_labels);
 
