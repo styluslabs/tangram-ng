@@ -63,16 +63,14 @@ struct TileManager::TileEntry {
 
     // Complete task when it has a tile ready
     bool completeTileTask() {
-        if (bool(task) && task->isReady()) {
-            task->complete();
-            task->release();
-            tile = task->getTile();
-            task.reset();
-            numMissingRasters = -1;  // tile for ClientDataSource can be replaced w/o new TileEntry
-
-            return true;
-        }
-        return false;
+        if (!task || !task->isReady()) { return false; }
+        if (canCompleteTile && !canCompleteTile(task->sourceId(), task->tileId())) { return false; }
+        task->complete();
+        task->release();
+        tile = task->getTile();
+        task.reset();
+        numMissingRasters = -1;  // tile for ClientDataSource can be replaced w/o new TileEntry
+        return true;
     }
 
     void clearTask() {
@@ -95,6 +93,8 @@ struct TileManager::TileEntry {
 TileManager::TileSet::TileSet(std::shared_ptr<TileSource> _source) : source(_source) {}
 
 TileManager::TileSet::~TileSet() {}  //cancelTasks();
+
+std::function<bool(int32_t, const TileID&)> TileManager::canCompleteTile;
 
 TileManager::TileManager(Platform& platform, TileTaskQueue& _tileWorker) :
     m_workers(_tileWorker) {

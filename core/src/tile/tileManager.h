@@ -7,6 +7,7 @@
 #include "tile/tileTask.h"
 #include "tile/tileWorker.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -82,6 +83,10 @@ public:
      * loaded first for visible tiles w/o data or loaded ancestor, so view is covered quickly on zoom out
      * (0 = off) */
     void setCoverLevels(int _levels) { m_coverLevels = _levels > 0 ? _levels : 0; }
+
+    // testing: if set, a ready tile is added to its tile set only if this returns true (asked again at every
+    //  update), e.g. to step through tile loading
+    static std::function<bool(int32_t _sourceId, const TileID& _tileId)> canCompleteTile;
 
 protected:
 
