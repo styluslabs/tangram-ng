@@ -1,6 +1,7 @@
 #include "style/contourTextStyle.h"
 
 #include "data/propertyItem.h"
+#include "labels/curvedLabel.h"
 #include "labels/textLabels.h"
 #include "scene/scene.h"
 #include "scene/drawRule.h"
@@ -276,6 +277,9 @@ bool ContourTextStyleBuilder::addFeature(const Feature& _feat, const DrawRule& _
             l.reserve(line.size());
             for (auto& p : line) { l.emplace_back(p.x, p.y, 0.f); }
             addCurvedLabel(std::move(l), size_t(center), 1.f + sumAngle, params, attrib, _rule);
+            // label is exactly at contour level; terrain elevation lookup is clamped at sea level (seafloor
+            //  is shown in 3D w/ bathymetry, but other labels should stay at sea level)
+            static_cast<CurvedLabel*>(m_labels.back().get())->m_fixedElevation = level;
         }
     }
 

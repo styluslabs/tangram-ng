@@ -38,6 +38,10 @@ void CurvedLabel::applyAnchor(LabelProperty::Anchor _anchor) {
 }
 
 bool CurvedLabel::setElevation(ElevationManager& elevMgr, glm::dvec2 origin, double scale) {
+    if (!std::isnan(m_fixedElevation)) {
+        for (glm::vec3& p : m_modelTransform) { p.z = elevMgr.m_terrainScale * m_fixedElevation/scale; }
+        return true;
+    }
     bool ok = true;
     for (glm::vec3& p : m_modelTransform) {
         p.z = elevMgr.m_terrainScale * elevMgr.getElevation(origin + glm::dvec2(p)*scale, ok)/scale;

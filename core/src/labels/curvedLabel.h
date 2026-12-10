@@ -4,6 +4,7 @@
 #include "labels/textLabel.h"
 
 #include "util/glm.h"
+#include <cmath>
 
 namespace Tangram {
 
@@ -56,6 +57,10 @@ public:
     glm::vec3 modelCenter() const override {
         return m_modelTransform[m_anchorPoint];
     }
+
+    // if set (meters), used by setElevation() instead of terrain elevation, e.g. contour level for contour
+    //  labels, which may be below ElevationManager::m_minElevation (seafloor contours w/ bathymetry)
+    float m_fixedElevation = NAN;
 
 protected:
 
