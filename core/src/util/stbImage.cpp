@@ -120,11 +120,8 @@ uint8_t* loadImage(const uint8_t* data, size_t length, int* width, int* height, 
             LOGE("Error decoding LERC1 image");
             return nullptr;
         }
-        // Tile of all zeros (very small compressed) may be returned instead of 404 - which is actually
-        //  helpful since it is deduped in cache and saves us from repeating request for missing tile
-        if (std::all_of(pixels.begin(), pixels.end(), [](float x){ return x == 0.f; })) {
-            return nullptr;
-        }
+        // Looks like all zero tiles are never returned in place of 404 any more
+        //if (std::all_of(pixels.begin(), pixels.end(), [](float x){ return x == 0.f; })) { return nullptr; }
         *width = w;
         *height = h;
         *pixelfmt = GL_R32F;
