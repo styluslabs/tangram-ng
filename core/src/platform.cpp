@@ -90,9 +90,9 @@ void Platform::shutdown() {
             }
         }
         m_urlCallbacks.clear();
-        m_urlQueue.clear();
         m_urlQueued = 0;
         m_urlInFlight = 0;
+        m_urlBlocked = 0;
     }
 }
 
@@ -114,65 +114,103 @@ UrlRequestHandle Platform::startUrlRequest(Url _url, const HttpOptions& _options
     }
 
     UrlRequestHandle handle = ++m_urlRequestCount;
+    std::vector<UrlRequestHandle> toSend;
 
     // Need to do this in advance in case startUrlRequest calls back synchronously.
     {
         std::lock_guard<std::mutex> lock(m_callbackMutex);
-        UrlRequestEntry entry{std::move(_callback), 0, false};
-        // network requests are queued if maxUrlRequestsInFlight are already sent
-        if (maxUrlRequestsInFlight > 0 && _url.hasHttpScheme()) {
-            if (m_urlInFlight >= maxUrlRequestsInFlight) {
-                entry.queued = true;
-                m_urlQueue.push_back({handle, _url, _options});
-                m_urlQueued = m_urlQueue.size();
-            } else {
-                entry.counted = true;
-                ++m_urlInFlight;
-            }
+        auto& entry = m_urlCallbacks[handle];
+        entry.callback = std::move(_callback);
+        entry.url = _url;
+        entry.options = _options;
+        bool network = _url.hasHttpScheme();
+        // host is rate limiting: wait for retry window instead of sending (and getting 429) right away
+        if (network && m_urlBlocked > 0 && isHostBlocked(_url)) {
+            entry.blocked = true;
+            ++m_urlBlocked;
         }
-        bool queued = entry.queued;
-        m_urlCallbacks.emplace(handle, std::move(entry));
-        if (queued) { return handle; }
+        if (network && (entry.blocked || (maxUrlRequestsInFlight > 0 && m_urlInFlight >= maxUrlRequestsInFlight))) {
+            entry.queued = true;
+            ++m_urlQueued;
+            drainUrlQueue(toSend);
+        } else {
+            if (network) { ++m_urlInFlight; }
+            toSend.push_back(handle);
+        }
     }
 
-    startUrlRequestNow(_url, _options, handle);
+    sendUrlRequests(toSend);
     return handle;
 }
 
-void Platform::startUrlRequestNow(const Url& _url, const HttpOptions& _options, UrlRequestHandle _handle) {
-    // Start Platform specific url request; the request can complete (and onUrlResponse() erase the entry) on
-    //  another thread before this returns, so don't hold a pointer to the entry across the call
-    UrlRequestId id = 0;
-    if (startUrlRequestImpl(_url, _options, _handle, id)) {
-        std::lock_guard<std::mutex> lock(m_callbackMutex);
-        auto it = m_urlCallbacks.find(_handle);
-        if (it != m_urlCallbacks.end()) {
-            it->second.id = id;
-            it->second.cancelable = true;
+void Platform::sendUrlRequests(const std::vector<UrlRequestHandle>& _handles) {
+    for (UrlRequestHandle handle : _handles) {
+        // copy, since the entry can be erased (canceled) while we're sending
+        Url url;
+        HttpOptions options;
+        int sends = 0;
+        {
+            std::lock_guard<std::mutex> lock(m_callbackMutex);
+            auto it = m_urlCallbacks.find(handle);
+            if (it == m_urlCallbacks.end()) { continue; }
+            url = it->second.url;
+            options = it->second.options;
+            sends = ++it->second.sends;
+        }
+        // the request can complete (and onUrlResponse() erase the entry or queue it for retry) on another thread
+        //  before this returns
+        UrlRequestId id = 0;
+        if (startUrlRequestImpl(url, options, handle, id)) {
+            std::lock_guard<std::mutex> lock(m_callbackMutex);
+            auto it = m_urlCallbacks.find(handle);
+            // not if already queued again or resent (retry)
+            if (it != m_urlCallbacks.end() && it->second.sends == sends && !it->second.queued) {
+                it->second.id = id;
+                it->second.cancelable = true;
+            }
         }
     }
 }
 
-void Platform::releaseUrlSlot(std::vector<QueuedUrlRequest>& _toStart) {
-    if (m_urlInFlight > 0) { --m_urlInFlight; }
-    while (!m_urlQueue.empty() && (maxUrlRequestsInFlight == 0 || m_urlInFlight < maxUrlRequestsInFlight)) {
-        // highest priority, first queued among equal (max_element returns first of equal elements)
-        auto next = std::max_element(m_urlQueue.begin(), m_urlQueue.end(), [](auto& a, auto& b){
-            return a.options.priority < b.options.priority; });
-        auto it = m_urlCallbacks.find(next->handle);
-        if (it != m_urlCallbacks.end()) {
-            it->second.queued = false;
-            it->second.counted = true;
-            ++m_urlInFlight;
-            _toStart.push_back(std::move(*next));
-        }
-        m_urlQueue.erase(next);
+void Platform::drainUrlQueue(std::vector<UrlRequestHandle>& _toSend) {
+    if (m_urlQueued == 0) { return; }
+    size_t blockedInFlight = 0;
+    for (auto& kv : m_urlCallbacks) {
+        if (kv.second.blocked && !kv.second.queued) { ++blockedInFlight; }
     }
-    m_urlQueued = m_urlQueue.size();
+    while (m_urlQueued > 0 && (maxUrlRequestsInFlight == 0 || m_urlInFlight < maxUrlRequestsInFlight)) {
+        bool canSendBlocked = blockedInFlight < m_retryWindow;
+        // highest priority, first queued (lowest handle) among equal
+        auto next = m_urlCallbacks.end();
+        for (auto it = m_urlCallbacks.begin(); it != m_urlCallbacks.end(); ++it) {
+            auto& entry = it->second;
+            if (!entry.queued || (entry.blocked && !canSendBlocked)) { continue; }
+            if (next == m_urlCallbacks.end() || entry.options.priority > next->second.options.priority ||
+                (entry.options.priority == next->second.options.priority && it->first < next->first)) { next = it; }
+        }
+        if (next == m_urlCallbacks.end()) { break; }
+        next->second.queued = false;
+        --m_urlQueued;
+        ++m_urlInFlight;
+        if (next->second.blocked) { ++blockedInFlight; }
+        _toSend.push_back(next->first);
+    }
 }
 
-void Platform::startQueued(std::vector<QueuedUrlRequest>& _toStart) {
-    for (auto& req : _toStart) { startUrlRequestNow(req.url, req.options, req.handle); }
+void Platform::eraseUrlEntry(std::unordered_map<UrlRequestHandle, UrlRequestEntry>::iterator _it) {
+    auto& entry = _it->second;
+    if (entry.queued) { --m_urlQueued; }
+    else if (entry.url.hasHttpScheme()) { --m_urlInFlight; }
+    if (entry.blocked) { --m_urlBlocked; }
+    m_urlCallbacks.erase(_it);
+}
+
+bool Platform::isHostBlocked(const Url& _url) const {
+    std::string host = _url.netLocation();
+    for (auto& kv : m_urlCallbacks) {
+        if (kv.second.blocked && kv.second.url.netLocation() == host) { return true; }
+    }
+    return false;
 }
 
 void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
@@ -184,9 +222,9 @@ void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
         {
             std::lock_guard<std::mutex> lock(m_callbackMutex);
             m_urlCallbacks.clear();
-            m_urlQueue.clear();
             m_urlQueued = 0;
             m_urlInFlight = 0;
+            m_urlBlocked = 0;
         }
         return;
     }
@@ -194,34 +232,27 @@ void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
     UrlRequestId id = 0;
     UrlCallback callback;
     bool cancelable = false;
-    std::vector<QueuedUrlRequest> toStart;
+    std::vector<UrlRequestHandle> toSend;
 
     {
         std::lock_guard<std::mutex> lock(m_callbackMutex);
         auto it = m_urlCallbacks.find(_request);
         if (it != m_urlCallbacks.end()) {
-            id = it->second.id;
-            cancelable = it->second.cancelable;
-            callback = std::move(it->second.callback);
-            if (it->second.queued) {
-                // never sent: just remove from queue
-                auto qit = std::find_if(m_urlQueue.begin(), m_urlQueue.end(),
-                                        [&](auto& r) { return r.handle == _request; });
-                if (qit != m_urlQueue.end()) { m_urlQueue.erase(qit); }
-                m_urlQueued = m_urlQueue.size();
-            } else if (it->second.counted) {
-                // slot is free at once, even if impl only finishes the request later
-                ++m_urlCanceledInFlight;
-                releaseUrlSlot(toStart);
-            }
-            m_urlCallbacks.erase(it);
+            auto& entry = it->second;
+            id = entry.id;
+            cancelable = entry.cancelable;
+            callback = std::move(entry.callback);
+            // slot is free at once, even if impl only finishes the request later
+            if (!entry.queued && entry.url.hasHttpScheme()) { ++m_urlCanceledInFlight; }
+            eraseUrlEntry(it);
+            drainUrlQueue(toSend);
         }
     }
 
     if (cancelable) {
         cancelUrlRequestImpl(id);
     }
-    startQueued(toStart);
+    sendUrlRequests(toSend);
     // We now always remove and run callback immediately
     if (callback) {
         UrlResponse response;
@@ -238,17 +269,65 @@ void Platform::onUrlResponse(const UrlRequestHandle _request, UrlResponse&& _res
     bytesDownloaded += _response.content.size();
     // Find the callback associated with the request.
     UrlCallback callback;
-    std::vector<QueuedUrlRequest> toStart;
+    std::vector<UrlCallback> failed;  // queued blocked requests when giving up on rate limited host
+    std::vector<UrlRequestHandle> toSend;
     {
         std::lock_guard<std::mutex> lock(m_callbackMutex);
         auto it = m_urlCallbacks.find(_request);
         if (it != m_urlCallbacks.end()) {
-            callback = std::move(it->second.callback);
-            if (it->second.counted) { releaseUrlSlot(toStart); }
-            m_urlCallbacks.erase(it);
+            auto& entry = it->second;
+            auto now = Clock::now();
+            bool retry = false;
+            if (_response.httpStatus != 429) {
+                if (entry.blocked) {
+                    m_lastBlockedProgress = now;
+                    m_retryWindow = std::min(m_retryWindow + 1, size_t(64));
+                }
+            } else if (now >= m_retryPausedUntil) {
+                std::string host = entry.url.netLocation();
+                if (m_urlBlocked == 0) {
+                    LOGW("Rate limited (HTTP 429) by %s, retrying", host.c_str());
+                    m_lastBlockedProgress = now;
+                }
+                if (now - m_lastBlockedProgress < std::chrono::seconds(retryGiveUpSecs)) {
+                    retry = true;
+                    m_retryWindow = 1;
+                    if (!entry.blocked) {
+                        entry.blocked = true;
+                        ++m_urlBlocked;
+                    }
+                    entry.queued = true;
+                    entry.cancelable = false;
+                    --m_urlInFlight;
+                    ++m_urlQueued;
+                } else {
+                    LOGW("Rate limited (HTTP 429) by %s for %ds, failing %d blocked requests",
+                         host.c_str(), retryGiveUpSecs, int(m_urlBlocked));
+                    m_retryPausedUntil = now + std::chrono::seconds(retryPauseSecs);
+                    // blocked requests in flight fail when they get 429 (m_retryPausedUntil)
+                    for (auto bit = m_urlCallbacks.begin(); bit != m_urlCallbacks.end();) {
+                        auto curr = bit++;
+                        if (!curr->second.blocked || !curr->second.queued) { continue; }
+                        failed.push_back(std::move(curr->second.callback));
+                        eraseUrlEntry(curr);
+                    }
+                }
+            }
+            if (!retry) {
+                callback = std::move(entry.callback);
+                eraseUrlEntry(it);
+            }
+            drainUrlQueue(toSend);
         }
     }
-    startQueued(toStart);
+    sendUrlRequests(toSend);
+    for (auto& cb : failed) {
+        if (!cb) { continue; }
+        UrlResponse response;
+        response.error = "HTTP 429 (rate limited)";
+        response.httpStatus = 429;
+        cb(std::move(response));
+    }
     if (callback) { callback(std::move(_response)); }
 }
 

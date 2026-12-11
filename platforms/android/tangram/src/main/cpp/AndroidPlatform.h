@@ -38,7 +38,8 @@ public:
     bool startUrlRequestImpl(const Url& url, const HttpOptions& options, const UrlRequestHandle request, UrlRequestId& id) override;
     void cancelUrlRequestImpl(const UrlRequestId id) override;
 
-    void onUrlComplete(JNIEnv* jniEnv, jlong jRequestHandle, jbyteArray jBytes, jstring jError);
+    // httpStatus: HTTP status code if a response was received, else 0
+    void onUrlComplete(JNIEnv* jniEnv, jlong jRequestHandle, jbyteArray jBytes, jstring jError, jint httpStatus = 0);
 
     static void jniOnLoad(JavaVM* javaVM, JNIEnv* jniEnv, const char* ctrlClass = "com/mapzen/tangram/MapController");
 

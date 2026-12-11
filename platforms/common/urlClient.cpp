@@ -386,6 +386,9 @@ void UrlClient::curlLoop() {
                 // Get Response content and Request callback
                 callback = std::move(task.request.callback);
                 response.content = task.content;
+                long httpStatus = 0;
+                curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &httpStatus);
+                response.httpStatus = int(httpStatus);
 
                 const char* url = task.request.url.c_str();
                 if (resultCode == CURLE_OK) {

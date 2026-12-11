@@ -3,6 +3,7 @@
 #include "util/url.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -24,6 +25,7 @@ using UrlRequestHandle = uint64_t;
 struct UrlResponse {
     std::vector<char> content;
     std::string error;
+    int httpStatus = 0;  // HTTP status code if a response was received (0 if unknown or not set by platform)
 };
 
 // Function type for receiving data from a URL request.
@@ -123,10 +125,17 @@ public:
 
     size_t activeUrlRequests() const { return m_urlCallbacks.size(); }
 
-    // Max network requests passed to the platform implementation at once (0: no limit, i.e. no queue); others are
-    //  queued and sent in order of HttpOptions::priority (newest tiles first); a canceled request frees its slot at
-    //  once. Set before requests are made (e.g. from app config).
+    // Max network requests passed to the platform implementation at once (0: no limit); others are queued and sent
+    //  in order of HttpOptions::priority (newest tiles first), first queued among equal priority; a canceled request
+    //  frees its slot at once. Set before requests are made (e.g. from app config).
     uint32_t maxUrlRequestsInFlight = 0;
+    // Requests that get HTTP 429 (rate limited) are retried: they are marked blocked and queued again; new
+    //  requests to a host w/ blocked requests are blocked at once; at most m_retryWindow blocked requests are sent
+    //  at once (grows by one w/ each non-429 response to a blocked request, back to one w/ each 429), so the
+    //  responses to blocked requests pace the retries (no timer); we assume 429s don't count against the limit.
+    //  If blocked requests get only 429s for retryGiveUpSecs, all blocked requests fail and further 429s fail at
+    //  once for retryPauseSecs.
+    static constexpr int retryGiveUpSecs = 5, retryPauseSecs = 30;
     // for debug info (FrameInfo): requests sent and not finished or canceled, queued, and canceled after being sent
     size_t urlRequestsInFlight() const { return m_urlInFlight; }
     size_t urlRequestsQueued() const { return m_urlQueued; }
@@ -165,29 +174,33 @@ protected:
     bool m_continuousRendering;
 
     std::mutex m_callbackMutex;
+    // all requests; guarded by m_callbackMutex
     struct UrlRequestEntry {
         UrlCallback callback;
-        UrlRequestId id;
-        bool cancelable;
-        bool queued = false;  // waiting in m_urlQueue
-        bool counted = false;  // counted in m_urlInFlight (maxUrlRequestsInFlight > 0)
-    };
-    std::unordered_map<UrlRequestHandle, UrlRequestEntry> m_urlCallbacks;
-
-    // request queue (maxUrlRequestsInFlight > 0); guarded by m_callbackMutex
-    struct QueuedUrlRequest {
-        UrlRequestHandle handle;
         Url url;
         HttpOptions options;
+        UrlRequestId id = 0;
+        bool cancelable = false;  // id set by platform impl
+        bool queued = false;  // network request waiting to be sent (maxUrlRequestsInFlight or rate limiting)
+        bool blocked = false;  // host is rate limiting (429), so only sent within m_retryWindow
+        int sends = 0;  // times passed to platform impl
     };
-    std::deque<QueuedUrlRequest> m_urlQueue;
+    std::unordered_map<UrlRequestHandle, UrlRequestEntry> m_urlCallbacks;
+    // network requests sent (not queued) and queued
     std::atomic<size_t> m_urlInFlight{0}, m_urlQueued{0};
     std::atomic_uint_fast64_t m_urlCanceledInFlight{0};
-    // start request w/ platform implementation (m_callbackMutex not locked)
-    void startUrlRequestNow(const Url& _url, const HttpOptions& _options, UrlRequestHandle _handle);
-    // release slot of counted request and take queued requests to start (m_callbackMutex locked)
-    void releaseUrlSlot(std::vector<QueuedUrlRequest>& _toStart);
-    void startQueued(std::vector<QueuedUrlRequest>& _toStart);
+    // rate limiting (429), see retryGiveUpSecs; guarded by m_callbackMutex
+    using Clock = std::chrono::steady_clock;
+    size_t m_urlBlocked = 0;  // blocked entries
+    size_t m_retryWindow = 1;
+    Clock::time_point m_lastBlockedProgress, m_retryPausedUntil;
+
+    // pass requests to platform impl (m_callbackMutex not locked)
+    void sendUrlRequests(const std::vector<UrlRequestHandle>& _handles);
+    // these require m_callbackMutex locked: take queued requests to send
+    void drainUrlQueue(std::vector<UrlRequestHandle>& _toSend);
+    void eraseUrlEntry(std::unordered_map<UrlRequestHandle, UrlRequestEntry>::iterator _it);
+    bool isHostBlocked(const Url& _url) const;
     std::atomic_uint_fast64_t m_urlRequestCount = {0};
     mutable std::atomic_bool m_renderRequested{false};
 };

@@ -256,9 +256,11 @@ void AndroidPlatform::cancelUrlRequestImpl(const UrlRequestId id) {
     });
 }
 
-void AndroidPlatform::onUrlComplete(JNIEnv* _jniEnv, jlong _jRequestHandle, jbyteArray _jBytes, jstring _jError) {
+void AndroidPlatform::onUrlComplete(JNIEnv* _jniEnv, jlong _jRequestHandle, jbyteArray _jBytes, jstring _jError,
+                                    jint _httpStatus) {
     // Start building a response object.
     UrlResponse response;
+    response.httpStatus = _httpStatus;
 
     // If the request was successful, we will receive a non-null byte array.
     if (_jBytes != nullptr) {
