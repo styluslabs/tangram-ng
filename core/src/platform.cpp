@@ -172,6 +172,8 @@ void Platform::sendUrlRequests(const std::vector<UrlRequestHandle>& _handles) {
     }
 }
 
+// Network requests beyond maxUrlRequestsInFlight are queued and sent in order of HttpOptions::priority, first
+//  queued among equal priority; a canceled request frees its slot at once.
 void Platform::drainUrlQueue(std::vector<UrlRequestHandle>& _toSend) {
     if (m_urlQueued == 0) { return; }
     size_t blockedInFlight = 0;
@@ -260,6 +262,14 @@ void Platform::cancelUrlRequest(const UrlRequestHandle _request) {
         callback(std::move(response));
     }
 }
+
+// Rate limiting: requests that get HTTP 429 are retried: they are marked blocked and queued again; new requests
+//  to a host w/ blocked requests are blocked at once; at most m_retryWindow blocked requests are sent at once
+//  (grows by one w/ each non-429 response to a blocked request, back to one w/ each 429), so the responses to
+//  blocked requests pace the retries (no timer); we assume 429s don't count against the limit.
+// If blocked requests get only 429s for retryGiveUpSecs, all blocked requests fail and further 429s fail at once
+//  for retryPauseSecs.
+static constexpr int retryGiveUpSecs = 5, retryPauseSecs = 30;
 
 void Platform::onUrlResponse(const UrlRequestHandle _request, UrlResponse&& _response) {
     if (m_shutdown) {
