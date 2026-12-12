@@ -314,24 +314,19 @@ void LabelManager::skipTransitions(const Scene& _scene, const std::vector<std::s
     }
 }
 
-// PROTOTYPE (label stability): LABELFIX env var bitmask: 1 = shown label beats non-shown before depth (same int
-//  priority); 2 = shown labels collide w/ shrunk OBBs (LABELFIX_SHRINK, default 0.8); 4 = shown labels use
-//  shorter repeat distance (LABELFIX_REPEAT, default 0.75); 8 = zoom-in incumbency (see s_zoomInIncumbency)
-static int labelFix() { static int f = getenv("LABELFIX") ? atoi(getenv("LABELFIX")) : 0; return f; }
-static float labelFixParam(const char* name, float dflt) { const char* v = getenv(name); return v ? atof(v) : dflt; }
-static bool wasShown(const Label* l) {
-    return !l->occludedLastFrame() && (l->state() & (Label::State::visible | Label::State::fading_in));
-}
-
-// LABELFIX & 8: zoom-in incumbency - set when zoom increases, cleared when it decreases (kept while settling)
-static bool s_zoomInIncumbency = false;
-// shown last frame, or a new label (rebuilt tile) matched to a visible label of the previous tile
-static bool incumbent(const Label* l) {
-    return wasShown(l) || l->state() == Label::State::skip_transition;
-}
-// new label (no history, not matched to a visible label of the previous tile) or one coming on screen
-static bool newLabel(const Label* l) {
-    return l->state() == Label::State::none || l->state() == Label::State::out_of_screen;
+// stable_labels debug flag (experimental): incumbency. Labels that existed but are hidden sort after all labels
+//  shown last frame and all new labels, so a label hidden at t can't come back and displace a shown one (cascades
+//  of flips: a higher priority label freed by another one's vanishing), and labels coming into view when panning
+//  don't hide existing ones. Tile rebuilds at integer
+//  zoom create new labels, which resets this, so history is bounded to one zoom level.
+// hidden: asleep or fading out (labels occluded in a frame always leave visible/fading_in in that frame), incl.
+//  labels coming into view (Label::update() puts labels outside the extended screen bounds to sleep); not new
+//  (none, or out_of_screen: behind 3D terrain), shown or matched to a visible label of the previous tile
+//  (skip_transition), or dead (not sorted); children use their parent's status so they stay after it
+//  (handleOcclusions() needs parent first)
+static bool hiddenOld(const Label* l) {
+    if (l->isChild()) { l = l->relative(); }
+    return l->state() & (Label::State::sleep | Label::State::fading_out);
 }
 
 bool LabelManager::priorityComparator(const LabelEntry& _a, const LabelEntry& _b) {
@@ -341,17 +336,8 @@ bool LabelManager::priorityComparator(const LabelEntry& _a, const LabelEntry& _b
     // integer part of priority defines groups; fractional part only orders labels within a group (below)
     float aprio = std::floor(_a.priority);
     float bprio = std::floor(_b.priority);
-    if (s_zoomInIncumbency && _a.tile && _b.tile) {
-        // labels that existed but were hidden compete w/ a priority penalty (LABELFIX_PENALTY; default: after all
-        //  incumbents and new labels)
-        static float penalty = labelFixParam("LABELFIX_PENALTY", 1e6f);
-        // children use their parent's status so they stay after it (handleOcclusions() needs parent first)
-        auto hiddenOld = [](const Label* l) {
-            if (l->isChild() && l->relative()) { l = l->relative(); }
-            return !incumbent(l) && !newLabel(l);
-        };
-        if (hiddenOld(_a.label)) { aprio += penalty; }
-        if (hiddenOld(_b.label)) { bprio += penalty; }
+    if (_a.hiddenOld != _b.hiddenOld) {
+        return _b.hiddenOld;  // zoom-in incumbency (stable_labels debug flag): hidden old labels last
     }
     if (aprio != bprio) {
         return aprio < bprio;
@@ -366,10 +352,6 @@ bool LabelManager::priorityComparator(const LabelEntry& _a, const LabelEntry& _b
 
     auto l1 = _a.label;
     auto l2 = _b.label;
-
-    if ((labelFix() & 1) && _a.tile && _b.tile && wasShown(l1) != wasShown(l2)) {
-        return wasShown(l1);
-    }
 
     // give priority to labels closer to camera
     float z1 = l1->screenCoord().z, z2 = l2->screenCoord().z;
@@ -453,6 +435,19 @@ void LabelManager::handleOcclusions(const ViewState& _viewState, bool _hideExtra
     m_isect2d.clear();
     m_repeatGroups.clear();
 
+    m_vacated.clear();
+    if (m_stableLabels) {
+        std::vector<OBB> vobbs;
+        for (auto& entry : m_labels) {
+            if (entry.label->m_vacatedZoom < 0) { continue; }
+            Range range;
+            OBBBuffer buf { vobbs, range };
+            ScreenTransform transform { m_transforms, entry.transformRange };
+            entry.label->obbs(transform, buf);
+            for (auto& obb : buf) { m_vacated.emplace_back(entry.label, obb); }
+        }
+    }
+
     for (auto it = m_labels.begin(); it != m_labels.end(); ++it) {
         auto& entry = *it;
         auto* l = entry.label;
@@ -515,11 +510,7 @@ void LabelManager::handleOcclusions(const ViewState& _viewState, bool _hideExtra
             l->occlude(false);
 
             // Occlude label when its obbs intersect with a previous label.
-            bool shrink = (labelFix() & 2) && wasShown(l);
-            static float shrinkf = labelFixParam("LABELFIX_SHRINK", 0.8f);
-            for (auto& obb0 : obbs) {
-                OBB obb = !shrink ? obb0 : OBB(obb0.getCentroid(), obb0.getAxes(),
-                                                obb0.getWidth()*shrinkf, obb0.getHeight()*shrinkf);
+            for (auto& obb : obbs) {
                 m_isect2d.intersect(obb.getExtent(), [&](auto& a, auto& b) {
                         size_t other = reinterpret_cast<size_t>(b.m_userData);
 
@@ -529,6 +520,11 @@ void LabelManager::handleOcclusions(const ViewState& _viewState, bool _hideExtra
                         // Ignore intersection with relative label
                         Label* other_label = m_obbLabels[other];
                         if (l->relative() && l->relative() == other_label) {
+                            return true;
+                        }
+                        // stable_labels: ignore labels occluded after insertion (parent hidden because its
+                        //  non-optional child found no place), which otherwise leave ghost boxes in the grid
+                        if (m_stableLabels && other_label->isOccluded()) {
                             return true;
                         }
                         l->occlude();
@@ -543,6 +539,15 @@ void LabelManager::handleOcclusions(const ViewState& _viewState, bool _hideExtra
                     }, false);
 
                 if (l->isOccluded()) { break; }
+
+                // stable_labels: hidden labels may not take space vacated recently by another label
+                if (entry.hiddenOld) {
+                    for (auto& v : m_vacated) {
+                        if (v.first == l || v.first == l->relative()) { continue; }
+                        if (intersect(obb, v.second)) { l->occlude(); break; }
+                    }
+                    if (l->isOccluded()) { break; }
+                }
             }
         } while (l->isOccluded() && l->nextAnchor());
 
@@ -575,15 +580,12 @@ void LabelManager::handleOcclusions(const ViewState& _viewState, bool _hideExtra
 
 bool LabelManager::withinRepeatDistance(Label *_label) {
     float rd = _label->options().repeatDistance;
-    if ((labelFix() & 4) && wasShown(_label)) {
-        static float f = labelFixParam("LABELFIX_REPEAT", 0.75f);
-        rd *= f;
-    }
     float threshold2 = rd*rd;
 
     auto it = m_repeatGroups.find(_label->options().repeatGroup);
     if (it != m_repeatGroups.end()) {
         for (auto* ll : it->second) {
+            if (m_stableLabels && ll->isOccluded()) { continue; }  // ghost (see handleOcclusions())
             float d2 = glm::distance2(_label->screenCenter(), ll->screenCenter());
             if (d2 < threshold2) {
                 return true;
@@ -606,31 +608,65 @@ void LabelManager::updateLabelSet(const View& _view, float _dt, const Scene& _sc
     updateLabels(_viewState, _dt, _scene, _tiles, _markers, _onlyRender);
     if (_onlyRender) { return; }
 
-    if (labelFix() & 8) {
-        if (_viewState.zoom > m_lastZoom + 1e-4f) { s_zoomInIncumbency = true; }
-        else if (_viewState.zoom < m_lastZoom - 1e-4f) { s_zoomInIncumbency = false; }
-    }
+    m_stableLabels = getDebugFlag(DebugFlags::stable_labels);
 
-    /// Mark labels to skip transitions (before sort, since incumbency uses it)
+    /// Mark labels to skip transitions; stable_labels: before sorting, since incumbency uses it (w/o the flag,
+    ///  after sorting as before, so the flag can be compared w/ the original placement: priorityComparator() uses
+    ///  visibleState(), which includes skip_transition)
 
-    if (int(m_lastZoom) != int(_viewState.zoom)) {
-        skipTransitions(_scene, _tiles, *_scene.tileManager(), _viewState.zoom);
+    bool zoomCrossed = int(m_lastZoom) != int(_viewState.zoom);
+    if (m_stableLabels) {
+        if (zoomCrossed) { skipTransitions(_scene, _tiles, *_scene.tileManager(), _viewState.zoom); }
+        for (auto& entry : m_labels) { entry.hiddenOld = entry.tile && hiddenOld(entry.label); }
     }
 
     // stable: labels that tie keep the order they were added in, the same in every run
     std::stable_sort(m_labels.begin(), m_labels.end(), LabelManager::priorityComparator);
+
+    if (!m_stableLabels && zoomCrossed) {
+        skipTransitions(_scene, _tiles, *_scene.tileManager(), _viewState.zoom);
+    }
 
     m_isect2d.resize({_viewState.viewportSize.x / 256, _viewState.viewportSize.y / 256},
                      {_viewState.viewportSize.x, _viewState.viewportSize.y});
 
     handleOcclusions(_viewState, _scene.hideExtraLabels);
 
+    // stable_labels: track labels hidden after being shown (state is still last frame's here), whose space stays
+    //  reserved while zoom is within vacateZoom of the zoom then and the label hasn't moved by its size (pans);
+    //  0.2 and 0.3 gave about the same results
+    if (m_stableLabels) {
+        const float vacateZoom = 0.2f;
+        for (auto& entry : m_labels) {
+            Label* l = entry.label;
+            if (!l->isOccluded()) { l->m_vacatedZoom = -1; }
+            else if (l->state() & (Label::State::visible | Label::State::fading_in)) {
+                l->m_vacatedZoom = _viewState.zoom;
+                l->m_vacatedPos = l->screenCenter();
+            } else if (l->m_vacatedZoom >= 0 && (std::abs(_viewState.zoom - l->m_vacatedZoom) >= vacateZoom ||
+                    glm::distance(l->screenCenter(), l->m_vacatedPos) > std::max(l->dimension().x, l->dimension().y))) {
+                l->m_vacatedZoom = -1;
+            }
+        }
+    }
+
+    // stable_labels: fades out also advance w/ zoom-out distance, so a label fading out is gone after its hide
+    //  time or after zooming out by fadeZoom, whichever comes first (on a quick zoom-out from a dense area, many
+    //  labels start fading within a fraction of a second and pile up, since fading labels don't collide)
+    const float fadeZoom = 0.3f;
+    float zoomOut = m_stableLabels ? std::max(0.f, m_lastZoom - _viewState.zoom) : 0.f;
+
     // Update label state
     for (auto& entry : m_labels) {
         //if (m_lastZoom < _viewState.zoom && entry.label->isOccluded() && !entry.label->occludedLastFrame()) {
         //    LOGD("Label hidden on zoom in: %s (%d labels)", entry.label->debugTag.c_str(), int(m_labels.size()));
         //}
-        m_needUpdate |= entry.label->evalState(_dt);
+        Label* l = entry.label;
+        float dt = _dt;
+        if (zoomOut > 0 && l->state() == Label::State::fading_out) {
+            dt += l->options().hideTransition.time * zoomOut/fadeZoom;
+        }
+        m_needUpdate |= l->evalState(dt);
     }
 
     // stable: labels that tie keep their priority order

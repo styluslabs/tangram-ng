@@ -135,6 +135,11 @@ public:
 
     bool occludedLastFrame() const { return m_occludedLastFrame; }
 
+    // stable_labels (LabelManager): zoom (< 0: none) and screen position when the label was hidden after being
+    //  shown; its space stays reserved against hidden labels for a short zoom range
+    float m_vacatedZoom = -1;
+    glm::vec2 m_vacatedPos;
+
     Label* relative() const { return m_relative; }
     bool isChild() const { return bool(m_relative); }
     bool isSibling() const { return bool(m_relative) && bool(m_relative->relative()); }

@@ -499,6 +499,7 @@ enum DebugFlags {
     tangram_stats,      // Tangram frame graph stats
     selection_buffer,   // Render selection framebuffer
     depth_buffer,   // Render depth framebuffer
+    stable_labels,      // Experimental: incumbency and no ghost boxes in label placement (labelManager.cpp)
 };
 
 // Set debug features on or off using a boolean (see debug.h)

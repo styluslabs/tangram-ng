@@ -67,6 +67,9 @@ public:
         const Marker* marker;
         float priority;
         bool proxy;
+        // stable_labels debug flag, while zooming in or panning: label existed but is hidden, so it sorts after
+        //  all incumbents and new labels (set before sorting, see LabelManager::updateLabelSet())
+        bool hiddenOld = false;
 
         Range transformRange;
         Range obbsRange;
@@ -111,6 +114,9 @@ protected:
 
     std::vector<OBB> m_obbs;
     std::vector<Label*> m_obbLabels;  // label owning each obb inserted into m_isect2d
+    // stable_labels: boxes of labels hidden recently after being shown (Label::m_vacatedZoom), which hidden labels
+    //  (LabelEntry::hiddenOld) may not take
+    std::vector<std::pair<Label*, OBB>> m_vacated;
     ScreenTransform::Buffer m_transforms;
 
     std::vector<LabelEntry> m_labels;
@@ -119,6 +125,8 @@ protected:
     std::unordered_map<size_t, std::vector<Label*>> m_repeatGroups;
 
     float m_lastZoom;
+    // stable_labels debug flag (experimental): incumbency and no ghost boxes (see labelManager.cpp)
+    bool m_stableLabels = false;
     // view state for last label update;
     glm::mat4 m_lastViewProj;
     glm::dvec2 m_lastViewPos;
