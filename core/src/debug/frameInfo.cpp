@@ -230,7 +230,7 @@ void FrameInfo::draw(RenderState& rs, const View& _view, Map& _map) {
             tileCache.getMemoryUsage()/1024, tileCache.cacheSizeLimit()/1024));
         debuginfos.push_back(rasterSizeStr);
 #ifdef DEBUG
-#ifdef TANGRAM_LINUX // || defined(TANGRAM_ANDROID) -- also supported on Android
+#if defined(TANGRAM_LINUX) && defined(__GLIBC__)  // mallinfo2() glibc-only (not musl); also on Android
         struct mallinfo2 mi;
         mi = mallinfo2();
         debuginfos.push_back(fstring("total memory (mallinfo2): %lluKB/%lluKB", mi.uordblks/1024, mi.arena/1024));
