@@ -49,7 +49,10 @@ MODULE_BASE = $(MAKE_BASE)/duktape
 
 MODULE_SOURCES = duktape.c
 #MODULE_INC_PUBLIC = .
-MODULE_CCFLAGS = -fstrict-aliasing -fomit-frame-pointer -std=c99 -Wall
+# GCC/clang flags (cl.exe takes -Wall as /Wall: thousands of warnings)
+ifneq ($(OS),Windows_NT)
+  MODULE_CCFLAGS = -fstrict-aliasing -fomit-frame-pointer -std=c99 -Wall
+endif
 
 include $(ADD_MODULE)
 
