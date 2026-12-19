@@ -111,7 +111,14 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<DataTask> task, DataTaskCb 
         auto jsX = jsScope.newNumber(tileId.x);
         auto jsY = jsScope.newNumber(tileId.y);
         auto jsZ = jsScope.newNumber(tileId.z);
-        urlstr = jsScope.getFunctionResult(m_urlFunction, {jsX, jsY, jsZ}).toString();
+        auto jsUrl = jsScope.getFunctionResult(m_urlFunction, {jsX, jsY, jsZ});
+        // empty value (null context) if function failed - toString() would crash
+        if (!jsUrl) {
+            LOGE("URL function failed for %s tile %s", task->source() ? task->source()->name().c_str() : "?",
+                 tileId.toString().c_str());
+            return false;
+        }
+        urlstr = jsUrl.toString();
     }
 
     Url url(buildUrlForTile(tileId, urlstr.empty() ? m_urlTemplate : urlstr, m_options, m_urlSubdomainIndex));
