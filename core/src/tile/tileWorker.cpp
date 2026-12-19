@@ -76,9 +76,9 @@ void TileWorker::run(Worker* instance) {
 
         if (task->isCanceled()) { continue; }
 
-        LOGTInit(">>> process %s %s", task->source()->name().c_str(), task->tileId().toString().c_str());
+        LOGTInit(">>> process %s", task->logId().c_str());
         task->process(*builder);
-        LOGT("<<< process %s %s", task->source()->name().c_str(), task->tileId().toString().c_str());
+        LOGT("<<< process %s", task->logId().c_str());
 
         m_platform.requestRender();
     }
@@ -129,7 +129,7 @@ void TileWorker::enqueue(std::shared_ptr<TileTask> task) {
     {
         std::unique_lock<std::mutex> lock(m_mutex);
         if (!m_running) { return; }
-        LOGTO("--- %d enqueue %s %s", m_queue.size()+1, task->source()->name().c_str(), task->tileId().toString().c_str());
+        LOGTO("--- %zu enqueue %s", m_queue.size()+1, task->logId().c_str());
         m_queue.push_back(std::move(task));
 
         m_condition.notify_all();

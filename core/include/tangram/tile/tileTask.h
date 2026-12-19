@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace Tangram {
@@ -37,6 +38,8 @@ public:
 
     TileSource* source() { return m_source; }
     TileID tileId() const { return m_tileId; }
+    // "<source name> <tile id>" for log messages
+    std::string logId() const;
 
     // canceled: no longer needed or loading failed; TileSource::getDataTask() creates a new DataTask
     void cancel() { m_state = State::canceled; }
@@ -100,6 +103,7 @@ public:
     int64_t sourceGeneration() const { return m_sourceGeneration; }
 
     TileID tileId() const { return m_data[0]->tileId(); }
+    std::string logId() const { return m_data[0]->logId(); }
 
     auto& data() { return m_data; }
     // all data loaded or failed, so tile can be built

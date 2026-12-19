@@ -10,6 +10,10 @@ bool DataTask::hasData() const {
     return (rawTileData && !rawTileData->empty()) || texture || (m_source && m_source->isClient());
 }
 
+std::string DataTask::logId() const {
+    return (m_source ? m_source->name() : "?") + " " + m_tileId.toString();
+}
+
 void DataTask::startedLoading() {
     State expected = State::needsLoading;
     m_state.compare_exchange_strong(expected, State::loading);

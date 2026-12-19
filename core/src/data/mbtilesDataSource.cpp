@@ -156,8 +156,7 @@ bool MBTilesDataSource::loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb
                 return;
             }
             TileID tileId = _task->tileId();
-            LOGTO(">>> DB query for %s %s",
-                  _task->source() ? _task->source()->name().c_str() : "?", tileId.toString().c_str());
+            LOGTO(">>> DB query for %s", _task->logId().c_str());
 
             auto& task = (*_task);
             auto tileData = std::make_unique<std::vector<char>>();
@@ -165,8 +164,7 @@ bool MBTilesDataSource::loadTileData(std::shared_ptr<DataTask> _task, DataTaskCb
             //  let's not set rawTileData to empty vector, to match NetworkDataSource behavior
             int64_t createdAt = 0;
             getTileData(tileId, *tileData, createdAt, task.offlineId);
-            LOGTO("<<< DB query for %s %s%s", _task->source() ? _task->source()->name().c_str() : "?",
-                  tileId.toString().c_str(), tileData->empty() ? " (not found)" : "");
+            LOGTO("<<< DB query for %s%s", _task->logId().c_str(), tileData->empty() ? " (not found)" : "");
 
             // if tile is expired, request from network, falling back to stale tile on failure
             int64_t minCreatedAt = m_maxCacheAge > (1<<30) ? m_maxCacheAge

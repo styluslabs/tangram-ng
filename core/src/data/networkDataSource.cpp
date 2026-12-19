@@ -114,8 +114,7 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<DataTask> task, DataTaskCb 
         auto jsUrl = jsScope.getFunctionResult(m_urlFunction, {jsX, jsY, jsZ});
         // empty value (null context) if function failed - toString() would crash
         if (!jsUrl) {
-            LOGE("URL function failed for %s tile %s", task->source() ? task->source()->name().c_str() : "?",
-                 tileId.toString().c_str());
+            LOGE("URL function failed for %s", task->logId().c_str());
             return false;
         }
         urlstr = jsUrl.toString();
@@ -127,16 +126,14 @@ bool NetworkDataSource::loadTileData(std::shared_ptr<DataTask> task, DataTaskCb 
         m_urlSubdomainIndex = (m_urlSubdomainIndex + 1) % m_options.subdomains.size();
     }
 
-    LOGTO(">>> Url request for %s %s",
-          task->source() ? task->source()->name().c_str() : "?", task->tileId().toString().c_str());
+    LOGTO(">>> Url request for %s", task->logId().c_str());
     UrlCallback onRequestFinish = [task, callback, url, wprana = scenePrana](UrlResponse&& response) mutable {
         auto prana = wprana.lock();  // lock Scene when running callback on thread
         if (!prana) {
             LOGW("URL callback for deleted Scene '%s'", url.string().c_str());
             return;
         }
-        LOGTO("<<< Url request for %s %s%s", task->source() ? task->source()->name().c_str() : "?",
-              task->tileId().toString().c_str(), task->isCanceled() ? " (canceled)" : "");
+        LOGTO("<<< Url request for %s%s", task->logId().c_str(), task->isCanceled() ? " (canceled)" : "");
 
         if (task->isCanceled()) { return; }
 
