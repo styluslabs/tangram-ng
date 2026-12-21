@@ -5,6 +5,9 @@
 
 #include "gl.h"
 #include "gl/glError.h"
+#include <cstring>
+#include <string>
+#include <vector>
 
 namespace Tangram {
 
@@ -114,7 +117,35 @@ void GL::linkProgram(GLuint program) {
 
 void GL::shaderSource(GLuint shader, GLsizei count, const GLchar **string, const GLint *length) {
         auto source = const_cast<const GLchar**>(string);
+#ifdef TANGRAM_OSX
+    // macOS only has desktop GL (4.1 core profile), which accepts neither GLSL ES 3.00 shaders nor shaders w/o
+    //  #version (GLSL 1.10, as used w/ GLES 2 contexts and desktop compatibility profile, e.g. on Linux), so use
+    //  GLSL 3.30, which accepts (and ignores) precision qualifiers and is otherwise a superset for our purposes;
+    //  for shaders w/o #version, add defines as ShaderSource::buildSource() does for GLES 3
+    static const char es3[] = "#version 300 es";
+    constexpr size_t es3len = sizeof(es3) - 1;
+    std::string src;
+    for (GLsizei ii = 0; ii < count; ++ii) {
+        if (!source[ii]) { continue; }
+        if (length && length[ii] >= 0) { src.append(source[ii], length[ii]); }
+        else { src.append(source[ii]); }
+    }
+    size_t start = src.find_first_not_of(" \t\r\n");
+    if (start != std::string::npos && src.compare(start, es3len, es3) == 0) {
+        src.replace(start, es3len, "#version 330 core");
+    } else if (start == std::string::npos || src.compare(start, 8, "#version") != 0) {
+        GLint type = 0;
+        glGetShaderiv(shader, GL_SHADER_TYPE, &type);
+        src.insert(0, type == GL_FRAGMENT_SHADER ?
+            "#version 330 core\n#define texture2D texture\n#define varying in\n"
+            "#define gl_FragColor TANGRAM_FragColor\nlayout (location = 0) out highp vec4 TANGRAM_FragColor;\n" :
+            "#version 330 core\n#define texture2D texture\n#define attribute in\n#define varying out\n");
+    }
+    const GLchar* srcptr = src.c_str();
+    GL_CHECK(glShaderSource(shader, 1, &srcptr, nullptr));
+#else
     GL_CHECK(glShaderSource(shader, count, source, length));
+#endif
 }
 void GL::getShaderInfoLog(GLuint shader, GLsizei bufSize, GLsizei *length, GLchar *infoLog) {
     GL_CHECK(glGetShaderInfoLog(shader, bufSize, length, infoLog));

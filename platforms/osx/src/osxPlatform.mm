@@ -1,199 +1,132 @@
-#include"appleAllowedFonts.h"
+#import "appleAllowedFonts.h"
+#import <Foundation/Foundation.h>
+#import <CoreText/CoreText.h>
+
 #include "osxPlatform.h"
 #include "gl/hardware.h"
 #include "log.h"
-#include "platform_gl.h"
-
-#import <cstdarg>
-#import <cstdio>
-#import <map>
-#import <AppKit/AppKit.h>
+#include <algorithm>
+#include <cmath>
+#include <climits>
+#include <cstdio>
 
 namespace Tangram {
 
-void logMsg(const char* fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
-    va_end(args);
-}
+void logStr(const std::string& msg) { fputs(msg.c_str(), stderr); }
 
 void setCurrentThreadPriority(int priority) {
-    // POSIX thread priority is between -20 (highest) and 19 (lowest),
-    // NSThread priority is between 0.0 (lowest) and 1.0 (highest).
-    double p = (20 - priority) / 40.0;
-    [[NSThread currentThread] setThreadPriority:p];
+    // POSIX thread priority is between -20 (highest) and 19 (lowest), NSThread priority between 0.0 (lowest)
+    //  and 1.0 (highest)
+    [[NSThread currentThread] setThreadPriority:(20 - priority)/40.0];
 }
 
 void initGLExtensions() {
     Tangram::Hardware::supportsMapBuffer = true;
 }
 
-void OSXPlatform::requestRender() const {
-    glfwPostEmptyEvent();
+OSXPlatform::OSXPlatform() : OSXPlatform(UrlClient::Options{}) {}
+
+OSXPlatform::OSXPlatform(UrlClient::Options urlClientOptions) :
+    m_urlClient(std::make_unique<UrlClient>(urlClientOptions)) {}
+
+OSXPlatform::~OSXPlatform() {}
+
+void OSXPlatform::shutdown() {
+    // Platform::shutdown() first, so callbacks for requests aborted while UrlClient is destroyed are ignored
+    //  (instead of starting queued requests)
+    Platform::shutdown();
+    // Stop all UrlWorker threads
+    m_urlClient.reset();
 }
 
-OSXPlatform::OSXPlatform() {
-    NSURLSessionConfiguration* configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
-    NSString *cachePath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"/tile_cache"];
-    NSURLCache *tileCache = [[NSURLCache alloc] initWithMemoryCapacity: 4 * 1024 * 1024 diskCapacity: 30 * 1024 * 1024 diskPath: cachePath];
-    configuration.URLCache = tileCache;
-    configuration.requestCachePolicy = NSURLRequestUseProtocolCachePolicy;
-    configuration.timeoutIntervalForRequest = 30;
-    configuration.timeoutIntervalForResource = 60;
-
-    m_urlSession = [NSURLSession sessionWithConfiguration: configuration];
-}
-
-OSXPlatform::~OSXPlatform() {
-    [m_urlSession getTasksWithCompletionHandler:^(NSArray* dataTasks, NSArray* uploadTasks, NSArray* downloadTasks) {
-        for(NSURLSessionTask* task in dataTasks) {
-            [task cancel];
-        }
-    }];
+// path of font file for descriptor, or empty if none (e.g. font is not file based)
+static std::string fontPath(CTFontDescriptorRef desc) {
+    std::string path;
+    CFURLRef url = desc ? (CFURLRef)CTFontDescriptorCopyAttribute(desc, kCTFontURLAttribute) : NULL;
+    if (url) {
+        char buff[PATH_MAX];
+        if (CFURLGetFileSystemRepresentation(url, true, (UInt8*)buff, sizeof(buff))) { path = buff; }
+        CFRelease(url);
+    }
+    return path;
 }
 
 std::vector<FontSourceHandle> OSXPlatform::systemFontFallbacksHandle() const {
     std::vector<FontSourceHandle> handles;
-
-    NSFontManager *manager = [NSFontManager sharedFontManager];
-    NSArray<NSString *> *fallbacks = [manager availableFontFamilies];
-
-    handles.reserve([fallbacks count]);
-
-    for (NSString* fallback in fallbacks) {
-        if (!allowedFamily(fallback)) { continue; }
-
-        for (NSArray* familyFont in [manager availableMembersOfFontFamily:fallback]) {
-            NSString* fontName = familyFont[0];
-            NSString* fontStyle = familyFont[1];
-            if ( ![fontName containsString:@"-"] || [fontStyle isEqualToString:@"Regular"]) {
-                handles.emplace_back(std::string(fontName.UTF8String));
-                break;
-            }
+    @autoreleasepool {
+        // one family per script (see appleAllowedFonts.mm); regular face if available, else first face
+        CTFontCollectionRef collection = CTFontCollectionCreateFromAvailableFonts(NULL);
+        CFArrayRef descs = collection ? CTFontCollectionCreateMatchingFontDescriptors(collection) : NULL;
+        NSMutableDictionary<NSString*, NSString*>* familyPaths = [NSMutableDictionary dictionary];
+        for (CFIndex ii = 0; descs && ii < CFArrayGetCount(descs); ++ii) {
+            auto desc = (CTFontDescriptorRef)CFArrayGetValueAtIndex(descs, ii);
+            NSString* family = CFBridgingRelease(CTFontDescriptorCopyAttribute(desc, kCTFontFamilyNameAttribute));
+            if (!family || !allowedFamily(family)) { continue; }
+            NSString* style = CFBridgingRelease(CTFontDescriptorCopyAttribute(desc, kCTFontStyleNameAttribute));
+            bool regular = !style || [style isEqualToString:@"Regular"] || [style isEqualToString:@"W3"];
+            if (familyPaths[family] && !regular) { continue; }
+            std::string path = fontPath(desc);
+            if (!path.empty()) { familyPaths[family] = @(path.c_str()); }
+        }
+        if (descs) { CFRelease(descs); }
+        if (collection) { CFRelease(collection); }
+        // sort for consistent fallback order
+        for (NSString* family in [familyPaths.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            handles.emplace_back(Url(std::string(familyPaths[family].UTF8String)));
         }
     }
-
     return handles;
 }
 
-FontSourceHandle OSXPlatform::systemFont(const std::string& _name, const std::string& _weight, const std::string& _face) const {
-    static std::map<int, CGFloat> weightTraits = {
-        {100, NSFontWeightUltraLight},
-        {100, NSFontWeightUltraLight},
-        {200, NSFontWeightThin},
-        {300, NSFontWeightLight},
-        {400, NSFontWeightRegular},
-        {500, NSFontWeightMedium},
-        {600, NSFontWeightSemibold},
-        {700, NSFontWeightBold},
-        {800, NSFontWeightHeavy},
-        {900, NSFontWeightBlack},
-    };
+FontSourceHandle OSXPlatform::systemFont(const std::string& _name, const std::string& _weight,
+                                         const std::string& _face) const {
+    std::string path;
+    @autoreleasepool {
+        // CSS weight 100 - 900 -> CoreText weight trait -1 - 1 (approximately, per NSFontWeight* constants)
+        int weight = _weight.empty() ? 400 : std::atoi(_weight.c_str());
+        weight = std::min(std::max(100, int(std::lround(weight/100.0))*100), 900);
+        static const float ctWeights[] = {-0.8f, -0.6f, -0.4f, 0.0f, 0.23f, 0.3f, 0.4f, 0.56f, 0.62f};
+        CTFontSymbolicTraits symTraits = 0;
+        if (_face == "italic" || _face == "oblique") { symTraits |= kCTFontItalicTrait; }
+        else if (_face == "condensed") { symTraits |= kCTFontCondensedTrait; }
+        else if (_face == "expanded") { symTraits |= kCTFontExpandedTrait; }
+        else if (_face == "monospace") { symTraits |= kCTFontMonoSpaceTrait; }
 
-    static std::map<std::string, NSFontSymbolicTraits> fontTraits = {
-        {"italic", NSFontItalicTrait},
-        {"bold", NSFontBoldTrait},
-        {"expanded", NSFontExpandedTrait},
-        {"condensed", NSFontCondensedTrait},
-        {"monospace", NSFontMonoSpaceTrait},
-    };
-
-    NSFont* font = [NSFont fontWithName:[NSString stringWithUTF8String:_name.c_str()] size:1.0];
-
-    if (font == nil) {
-        // Get the default system font
-        if (_weight.empty()) {
-            font = [NSFont systemFontOfSize:1.0];
-        } else {
-            int weight = atoi(_weight.c_str());
-
-            // Default to 400 boldness
-            weight = (weight == 0) ? 400 : weight;
-
-            // Map weight value to range [100..900]
-            weight = std::min(std::max(100, (int)floor(weight / 100.0 + 0.5) * 100), 900);
-
-            font = [NSFont systemFontOfSize:1.0 weight:weightTraits[weight]];
+        NSDictionary* traits = @{ (id)kCTFontWeightTrait: @(ctWeights[weight/100 - 1]),
+                                  (id)kCTFontSymbolicTrait: @(symTraits) };
+        NSDictionary* attrs = @{ (id)kCTFontFamilyNameAttribute: @(_name.c_str()),
+                                 (id)kCTFontTraitsAttribute: traits };
+        CTFontDescriptorRef query = CTFontDescriptorCreateWithAttributes((CFDictionaryRef)attrs);
+        // only family is mandatory, so matching returns nearest weight/style of family, or NULL if no such family
+        NSSet* mandatory = [NSSet setWithObject:(id)kCTFontFamilyNameAttribute];
+        CTFontDescriptorRef match =
+            CTFontDescriptorCreateMatchingFontDescriptor(query, (CFSetRef)mandatory);
+        if (match) {
+            path = fontPath(match);
+            CFRelease(match);
         }
+        CFRelease(query);
     }
-
-    if (_face != "regular") {
-        NSFontSymbolicTraits traits;
-        NSFontDescriptor* descriptor = [font fontDescriptor];
-
-        auto it = fontTraits.find(_face);
-        if (it != fontTraits.end()) {
-            traits = it->second;
-
-            // Create a new descriptor with the symbolic traits
-            descriptor = [descriptor fontDescriptorWithSymbolicTraits:traits];
-
-            if (descriptor != nil) {
-                font = [NSFont fontWithDescriptor:descriptor size:1.0];
-            }
-        }
-    }
-
-    return FontSourceHandle(std::string(font.fontName.UTF8String));
+    if (path.empty()) { return {}; }
+    return FontSourceHandle(Url(path));
 }
 
-bool OSXPlatform::startUrlRequestImpl(const Url& _url, const UrlRequestHandle _request, UrlRequestId& _id) {
-
-    void (^handler)(NSData*, NSURLResponse*, NSError*) = ^void (NSData* data, NSURLResponse* response, NSError* error) {
-
-        // Create our response object. The '__block' specifier is to allow mutation in the data-copy block below.
-        __block UrlResponse urlResponse;
-
-        // Check for errors from NSURLSession, then check for HTTP errors.
-        if (error != nil) {
-
-            urlResponse.error = [error.localizedDescription UTF8String];
-
-        } else if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-
-            NSHTTPURLResponse* httpResponse = (NSHTTPURLResponse*)response;
-            int statusCode = [httpResponse statusCode];
-            urlResponse.httpStatus = statusCode;
-            if (statusCode >= 400) {
-                urlResponse.error = [[NSHTTPURLResponse localizedStringForStatusCode: statusCode] UTF8String];
-            }
-        }
-
-        // Copy the data from the NSURLResponse into our URLResponse.
-        // First we allocate the total data size.
-        urlResponse.content.resize([data length]);
-        // NSData may be stored in several ranges, so the 'bytes' method may incur extra copy operations.
-        // To avoid that we copy the data in ranges provided by the NSData.
-        [data enumerateByteRangesUsingBlock:^(const void * _Nonnull bytes, NSRange byteRange, BOOL * _Nonnull stop) {
-            memcpy(urlResponse.content.data() + byteRange.location, bytes, byteRange.length);
-        }];
-
-        // Run the callback from the requester.
-        onUrlResponse(_request, std::move(urlResponse));
-    };
-
-    NSURL* nsUrl = [NSURL URLWithString:[NSString stringWithUTF8String:_url.string().c_str()]];
-    NSURLSessionDataTask* dataTask = [m_urlSession dataTaskWithURL:nsUrl completionHandler:handler];
-
-    [dataTask resume];
-
-    _id = [dataTask taskIdentifier];
-
+bool OSXPlatform::startUrlRequestImpl(const Url& _url, const HttpOptions& _options,
+                                      const UrlRequestHandle _request, UrlRequestId& _id) {
+    _id = m_urlClient->addRequest(_url.string(), _options,
+                                  [this, _request](UrlResponse&& response) {
+                                      onUrlResponse(_request, std::move(response));
+                                  });
     return true;
-
 }
 
 void OSXPlatform::cancelUrlRequestImpl(const UrlRequestId _id) {
-
-    [m_urlSession getTasksWithCompletionHandler:^(NSArray* dataTasks, NSArray* uploadTasks, NSArray* downloadTasks) {
-        for (NSURLSessionTask* task in dataTasks) {
-            if ([task taskIdentifier] == _id) {
-                [task cancel];
-                break;
-            }
-        }
-    }];
+    if (!m_urlClient) { return; }
+    if (_id == UrlRequestId(-1)) {
+        m_urlClient->cancelAllRequests();
+    } else {
+        m_urlClient->cancelRequest(_id);
+    }
 }
 
 } // namespace Tangram

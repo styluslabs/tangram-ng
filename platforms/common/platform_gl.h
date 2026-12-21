@@ -29,15 +29,12 @@ extern PFNGLGENVERTEXARRAYSOESPROC glGenVertexArraysOESEXT;
 #endif // TANGRAM_IOS
 
 #ifdef TANGRAM_OSX
+// OpenGL 4.1 core profile (all functions are exported by OpenGL.framework, so no loader is needed)
+#ifndef GL_SILENCE_DEPRECATION
 #define GL_SILENCE_DEPRECATION
-#define GLFW_INCLUDE_GLEXT
-#include <GLFW/glfw3.h>
-// Resolve aliased names in OS X
-#define glClearDepthf glClearDepth
-#define glDepthRangef glDepthRange
-#define glDeleteVertexArrays glDeleteVertexArraysAPPLE
-#define glGenVertexArrays glGenVertexArraysAPPLE
-#define glBindVertexArray glBindVertexArrayAPPLE
+#endif
+#include <OpenGL/gl3.h>
+#include <OpenGL/gl3ext.h>
 #endif // TANGRAM_OSX
 
 #ifdef TANGRAM_LINUX
