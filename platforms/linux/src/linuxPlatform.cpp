@@ -32,10 +32,11 @@ LinuxPlatform::~LinuxPlatform() {
 }
 
 void LinuxPlatform::shutdown() {
+    // Platform::shutdown() first, so callbacks for requests aborted while UrlClient is destroyed are ignored
+    //  (instead of starting queued requests)
+    Platform::shutdown();
     // Stop all UrlWorker threads
     m_urlClient.reset();
-
-    Platform::shutdown();
 }
 
 std::vector<FontSourceHandle> LinuxPlatform::systemFontFallbacksHandle() const {
@@ -68,7 +69,6 @@ FontSourceHandle LinuxPlatform::systemFont(const std::string& _name,
 
 bool LinuxPlatform::startUrlRequestImpl(const Url& _url, const HttpOptions& _options,
                                         const UrlRequestHandle _request, UrlRequestId& _id) {
-
     _id = m_urlClient->addRequest(_url.string(), _options,
                                   [this, _request](UrlResponse&& response) {
                                       onUrlResponse(_request, std::move(response));

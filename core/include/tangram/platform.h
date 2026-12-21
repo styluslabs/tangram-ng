@@ -90,7 +90,8 @@ public:
     Platform();
     virtual ~Platform();
 
-    // Subclasses must call Platform::shutdown() when overriding shutdown
+    // Subclasses must call Platform::shutdown() when overriding shutdown, before stopping their URL request handling
+    //  (e.g. destroying UrlClient), so that responses to requests aborted by that are ignored
     virtual void shutdown();
 
     // Request that a new frame be rendered by the windowing system

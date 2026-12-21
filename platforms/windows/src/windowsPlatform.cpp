@@ -34,10 +34,11 @@ WindowsPlatform::WindowsPlatform(UrlClient::Options urlClientOptions) :
 WindowsPlatform::~WindowsPlatform() {}
 
 void WindowsPlatform::shutdown() {
+    // Platform::shutdown() first, so callbacks for requests aborted while UrlClient is destroyed are ignored
+    //  (instead of starting queued requests)
+    Platform::shutdown();
     // Stop all UrlWorker threads
     m_urlClient.reset();
-
-    Platform::shutdown();
 }
 
 //~ void WindowsPlatform::requestRender() const {

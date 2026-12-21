@@ -145,6 +145,8 @@ UrlRequestHandle Platform::startUrlRequest(Url _url, const HttpOptions& _options
 
 void Platform::sendUrlRequests(const std::vector<UrlRequestHandle>& _handles) {
     for (UrlRequestHandle handle : _handles) {
+        // e.g. response handled on another thread while shutdown() is running
+        if (m_shutdown) { return; }
         // copy, since the entry can be erased (canceled) while we're sending
         Url url;
         HttpOptions options;
