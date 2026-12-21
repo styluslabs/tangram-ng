@@ -116,8 +116,9 @@ public:
 
     // Returns a copy of the input with all reserved characters replaced with
     // percent-encoded escape sequences, as described in
-    // https://tools.ietf.org/html/rfc3986#section-2.1
-    static std::string escapeReservedCharacters(const std::string& in);
+    // https://tools.ietf.org/html/rfc3986#section-2.1; characters in keep are not escaped, e.g. "/:" to escape a
+    //  path
+    static std::string escapeReservedCharacters(const std::string& in, const char* keep = "");
 
     // Returns a copy of the input with all percent-encoded escape sequences
     // replaced with the corresponding UTF-8 characters.

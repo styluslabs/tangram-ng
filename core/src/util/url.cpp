@@ -1,4 +1,5 @@
 #include "util/url.h"
+#include <cstring>
 
 #include <cstdlib>
 #include <cstdint>
@@ -558,12 +559,12 @@ int decodeHexDigit(char c) {
     return -1;
 }
 
-std::string Url::escapeReservedCharacters(const std::string& in) {
+std::string Url::escapeReservedCharacters(const std::string& in, const char* keep) {
     std::string out;
     // The output string will be at least as long as the input, possibly longer.
     out.reserve(in.size());
     for (auto it = in.begin(), end = in.end(); it != end; ++it) {
-        if (isReservedCharacter(*it)) {
+        if (isReservedCharacter(*it) && !(*it && keep && strchr(keep, *it))) {
             // Escape the character with %-encoding.
             out += '%';
             out += encodeHexDigit(*it >> 4);

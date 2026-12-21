@@ -1,5 +1,6 @@
 #include "urlClient.h"
 #include "log.h"
+#include "util/url.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -21,6 +22,15 @@ struct CurlGlobals {
         curl_global_cleanup();
     }
 } s_curl;
+
+// file: URLs hold raw paths (see Url, app's "file://" + path), but curl rejects URLs w/ spaces, control chars,
+//  etc. ("Malformed input to a URL function", e.g. for macOS ~/Library/Application Support/) and treats '?', '#'
+//  as query and fragment, so %-encode the path for curl (curl decodes it to open the file); path separators and
+//  other characters valid in a URL path are kept ('\\' for Windows paths)
+static std::string curlUrl(const std::string& url) {
+    if (url.compare(0, 7, "file://") != 0) { return url; }
+    return "file://" + Url::escapeReservedCharacters(url.substr(7), "/:\\!$&'()*+,;=@[]");
+}
 
 struct UrlClient::Task {
     // Reduce Task content capacity when it's more than 128kb and last
@@ -294,8 +304,7 @@ void UrlClient::startPendingRequests() {
         m_requests.erase(m_requests.begin());
 
         // Configure the easy handle.
-        const char* url = task.request.url.c_str();
-        curl_easy_setopt(task.handle, CURLOPT_URL, url);
+        curl_easy_setopt(task.handle, CURLOPT_URL, curlUrl(task.request.url).c_str());  // curl copies string
 
         // set custom request headers
         curl_slist_free_all(task.slist);
@@ -320,7 +329,7 @@ void UrlClient::startPendingRequests() {
             curl_easy_setopt(task.handle, CURLOPT_HTTPGET, 1L);  // in case handle previously used for POST
         }
 
-        LOGD("Tasks %d - starting request for url: %s", int(m_activeTasks), url);
+        LOGD("Tasks %d - starting request for url: %s", int(m_activeTasks), task.request.url.c_str());
 
         curl_multi_add_handle(m_curlHandle, task.handle);
     }
